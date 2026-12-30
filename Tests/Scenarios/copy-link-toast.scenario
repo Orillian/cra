@@ -13,9 +13,12 @@ expect-log Cra next page menu command IDC_CONTENT_CONTEXT_COPYLINKLOCATION: set
 cra://debug?cdp=Input.dispatchMouseEvent&params={"type":"mousePressed","x":200,"y":200,"button":"right","clickCount":1}
 cra://debug?cdp=Input.dispatchMouseEvent&params={"type":"mouseReleased","x":200,"y":200,"button":"right","clickCount":1}
 expect-log Cra page menu runs command
+# Both are read before either is checked: Chrome's pill is gone after a few seconds, so a read after a failed check
+# would always find none.
+wait 0.5
 cra://debug?toastShown=copied
-expect-log Cra toast shown copied: yes 'Copied Link'$
 cra://debug?chromeToast=copied
+expect-log toast shown copied: yes 'Copied Link'$
 expect-log Cra chrome toast copied: none$
 cra://debug?pasteboard=copied
 expect-log pasteboard copied: .*127\.0\.0\.1
