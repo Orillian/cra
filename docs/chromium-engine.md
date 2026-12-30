@@ -885,3 +885,8 @@ on 17 Dec 2026 (#1793); the history below names them as they were.
     --version and macOS starts the Alerts helper bare, so a helper is known by its name now too. One that has lost its own
     Info.plist exits before it looks for the framework inside its own app. Scenario `helper-framework-gone`, steps `plist`
     and `bare` (signal 5 on -43).
+- **engine-159.0.8154.113-45**, not published yet: a new install gets Widevine at once (#3122, by NightFlareHub).
+  - Chrome carries Widevine in its app; Cra downloads it with the component updater, which starts a minute after launch and
+    installs one part every 15 minutes. Until its turn came a site's request for Widevine was refused before any licence, so
+    SoundCloud skipped every protected song and nothing told Cra to move the site to Safari's engine.
+    `cra-widevine-first-install.patch` asks for it as it registers with none installed. Scenario `widevine-first-install`.
