@@ -1,7 +1,7 @@
 # promise: #3156
 # Copy Link Address in a page's right-click menu shows Cra's own toast at the top right, not Chrome's "Link copied" pill
 # in the middle of the page. The right-click goes through Chromium's real menu and the hook picks the row; the test copy
-# copies to a pasteboard of its own. Needs an engine with browserCopiedLink: (docs/chromium-engine.md).
+# copies to a pasteboard of its own. Engine -46 and later.
 budget rss=700 stalls50=10
 env CRA_TEST_PASTEBOARD=cra.scenario.copy-link-toast
 cra://debug?setPasteboard=start

@@ -28,7 +28,7 @@ account yet.
 
 ## Why
 
-Chromium's Widevine CDM works in Cra: the component updater installs it (from engine -45 on, right
+Chromium's Widevine CDM works in Cra: the component updater installs it (from engine -46 on, right
 after the first launch; before, it waited its turn among the updater's parts, one every 15 minutes),
 and sites whose licence policy doesn't ask for more play (Shaka's Widevine demo does). The big services ask for more:
 **Verified Media Path** (VMP), a signature over the browser's own binaries (`.sig` files next to
