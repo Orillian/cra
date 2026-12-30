@@ -182,7 +182,8 @@ import Testing
                       ".docker/config.json", ".netrc", ".git-credentials", ".npmrc", ".pypirc", ".cargo/credentials.toml", ".pgpass",
                       ".codex/auth.json", ".claude/.credentials.json", ".password-store/bank.gpg", "Library/Cookies/Cookies.binarycookies",
                       "Library/Application Support/Google/Chrome/Default/Login Data", "Library/Application Support/Firefox/Profiles/a/logins.json",
-                      "Library/Application Support/Arc/User Data/Default/Cookies", "Library/Safari/History.db",
+                      "Library/Application Support/Arc/User Data/Default/Cookies", "Library/Application Support/Aside/Default/Cookies",
+                      "Library/Safari/History.db",
                       "Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies"])
     func otherProgramsSignInsNeverGoToAPage(path: String) {
         #expect(!allows("/Users/me/" + path))
