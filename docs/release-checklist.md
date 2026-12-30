@@ -782,11 +782,15 @@ built release app with a test profile. Note anything that fails in the release's
     onto the tab list: the insertion line shows, and let go it opens as a tab there (the PDF in the PDF
     viewer), behind the page you're on, as in Arc. A .zip dragged the same way is refused. (`drop-file`
     drops them through `cra://debug`; a scenario can't drive a real drag.)
-- **#272:** download a large file. The bin over the Library button keeps a ring that fills as it
+- **#272:** download a large file in Chromium. The bin over the Library button keeps a ring that fills as it
   downloads; right-clicking its row in the tray and on Library ▸ Downloads offers Pause Download and
   Cancel Download, and a paused row reads "Paused". ⌘Q while it runs asks "Downloads in progress";
   Keep browsing keeps it going. Once it finishes, a check replaces the arrow, and its row's menu
   reads Open / Copy <kind>, Show in Finder, Hide from Cra and Move to Trash.
+- **#3137:** start a large download in Safari's Engine. Its menu in the tray and Library ▸ Downloads
+  offers Cancel Download without Pause Download. Cancel it. The row reads "Cancelled" and no partial
+  file remains in Downloads. Repeat after closing the source window, keeping another open.
+  A second download in Chromium can still pause and resume.
 - **Screenshots in the downloads list:** on a Mac whose screenshots go to the Desktop (the default)
   and where Cra hasn't been allowed the Desktop yet: launching asks nothing. Open the Library once:
   macOS asks for Desktop access; allow it. Press ⇧⌘4 and take a screenshot: within a few seconds it is

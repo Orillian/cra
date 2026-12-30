@@ -266,6 +266,19 @@ public enum MobileSuggestions {
         }
     }
 
+    /// The row a long press at `y` down the list is on, scrolled or not; nil below the last one.
+    public static func heldRow(at y: CGFloat, rowHeight: CGFloat, count: Int) -> Int? {
+        guard rowHeight > 0, y >= 0 else { return nil }
+        let row = Int(y / rowHeight)
+        return row < count ? row : nil
+    }
+
+    /// What a row held puts in the field to type on from (#3147): its text, or a page's address, as its title leads nowhere.
+    public static func textToEdit(_ row: Row) -> String {
+        if case .site(let url) = row.kind { return url }
+        return row.text
+    }
+
     /// Where a row goes: the address itself, or the engine's results for the text.
     public static func destination(for row: Row, engine: MobileSearch, browsesForMe: Bool = false) -> String {
         if case .site(let url) = row.kind { return url }

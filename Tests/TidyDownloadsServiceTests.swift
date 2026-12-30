@@ -138,6 +138,9 @@ enum TidyDownloadsServiceTests {
         setenv("CRA_DATA_DIR", root.appendingPathComponent("profile").path, 1)
         setenv("CRA_TIDY_FAKE_MODEL", "off", 1)
         try downloadWatchdog(root)
+        webKitDownloadControls()
+        try await webKitDownloadFiles(root)
+        try await webKitDestinationGone(root)
         pausedBins()
         if CommandLine.arguments.contains("--watchdog") { return }
         try await replacementDuringEligibility(root)
@@ -180,7 +183,88 @@ enum TidyDownloadsServiceTests {
         stalledDownloadTimeLeft()
         quietRowKeepsAddress()
         try heldDownload(root)
-        print("Tidy Downloads lifecycle/filesystem/undo: 39 cases passed")
+        print("Tidy Downloads lifecycle/filesystem/undo: 42 cases passed")
+    }
+
+    // promise: #3137
+    private static func webKitDownloadControls() {
+        let history = DownloadHistory(clock: ManualScheduler(now: Date()))
+        var cancelled: [UInt32] = []
+        CraEngineRuntime.controls = []
+        defer { CraEngineRuntime.controls = [] }
+        for id: UInt32 in [1, 2, 3] {
+            if id != 2 { history.trackWebKit(id) { cancelled.append(id) } }
+            history.report(id: id, name: "file", path: "", received: 1, total: 2, percent: 50,
+                           complete: false, cancelled: false, failed: false)
+        }
+        precondition(history.live.map(\.isWebKit) == [true, false, true])
+        history.control(3, .pause)
+        history.control(3, .resume)
+        precondition(cancelled.isEmpty && CraEngineRuntime.controls.isEmpty)
+        history.control(1, .cancel)
+        history.control(1, .cancel) // Still waiting for WebKit's reply.
+        history.control(2, .pause)
+        history.control(2, .resume)
+        history.control(2, .cancel)
+        precondition(cancelled == [1])
+        precondition(CraEngineRuntime.controls.map(\.id) == [2, 2, 2])
+        precondition(CraEngineRuntime.controls.map(\.action) == [.pause, .resume, .cancel])
+        // A closed window never reports its download's last state.
+        history.endWebKit(1, file: nil, cancelled: true, profile: "Default")
+        history.endWebKit(3, file: nil, cancelled: false, profile: "Default")
+        precondition(history.live[0].cancelled && history.live[1].running && history.live[2].failed)
+    }
+
+    // promise: #3137
+    private static func webKitDownloadFiles(_ root: URL) async throws {
+        let files = TidyDownloadFiles.shared
+        let target = root.appendingPathComponent("same.bin")
+        guard let first = await files.stageWebKit(target), let second = await files.stageWebKit(target) else {
+            preconditionFailure("no staging directory")
+        }
+        precondition(first.temporary != second.temporary)
+        try Data("part".utf8).write(to: first.temporary)
+        try Data("complete".utf8).write(to: second.temporary)
+        precondition(!FileManager.default.fileExists(atPath: target.path))
+        try Data("unrelated".utf8).write(to: target)
+
+        let clock = ManualScheduler(now: Date())
+        let history = DownloadHistory(clock: clock)
+        let watchdog = DownloadWatchdog(history: history) { _, _, _ in
+            preconditionFailure("a different file at the same path is not the download")
+        }
+        history.trackWebKit(4) {}
+        history.report(id: 4, name: "same.bin", path: target.path, received: 4, total: 8, percent: 50,
+                       complete: false, cancelled: false, failed: false, incognito: true, now: clock.now)
+        watchdog.report(4, active: true)
+        clock.advance(by: 60)
+        precondition(history.hasRunningDownloads && clock.pendingCount == 0)
+
+        let cancelled = await files.finishWebKit(first, complete: false)
+        precondition(cancelled == nil && !FileManager.default.fileExists(atPath: first.temporary.path))
+        guard let saved = await files.finishWebKit(second, complete: true) else { preconditionFailure("the other download must finish") }
+        let original = try Data(contentsOf: target), complete = try Data(contentsOf: saved)
+        precondition(original == Data("unrelated".utf8) && complete == Data("complete".utf8))
+        precondition(saved.lastPathComponent == "same (1).bin" && !FileManager.default.fileExists(atPath: second.temporary.path))
+        history.endWebKit(4, file: saved, cancelled: false, profile: "Profile 1")
+        history.endWebKit(4, file: saved, cancelled: false, profile: "Profile 1")
+        precondition(!history.hasRunningDownloads && history.entries.filter { $0.path == saved.path }.count == 1)
+        precondition(history.entries.last?.profile == "Profile 1" && history.entries.last?.incognito == true)
+    }
+
+    // promise: #3137
+    private static func webKitDestinationGone(_ root: URL) async throws {
+        let files = TidyDownloadFiles.shared, fm = FileManager.default
+        let folder = root.appendingPathComponent("gone")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+        guard let file = await files.stageWebKit(folder.appendingPathComponent("report.bin")) else {
+            preconditionFailure("no staging directory")
+        }
+        try Data("complete".utf8).write(to: file.temporary)
+        try fm.removeItem(at: folder)
+        let saved = await files.finishWebKit(file, complete: true)
+        precondition(saved == nil && !fm.fileExists(atPath: folder.path))
+        precondition(!fm.fileExists(atPath: file.temporary.deletingLastPathComponent().path))
     }
 
     /// A held download has all its bytes, so the watchdog took a file at its path for its own, finished.

@@ -441,6 +441,18 @@ struct MobileNewTabDrawerTests {
 }
 
 struct MobileSuggestionsTests {
+    /// A long press on a suggestion puts it in the field to type on from: the row under the finger, by its text, a page by
+    /// its address, as its title would only be searched for.
+    @Test(.bug("https://github.com/crabrowser/cra/issues/3147"))
+    func aSuggestionHeldIsPutInTheFieldToEdit() {
+        #expect([0, 55.9, 56, 130, 223.9].map { MobileSuggestions.heldRow(at: $0, rowHeight: 56, count: 4) } == [0, 0, 1, 2, 3])
+        #expect([-1, 224, 900].map { MobileSuggestions.heldRow(at: $0, rowHeight: 56, count: 4) } == [nil, nil, nil], "beside the rows")
+        #expect(MobileSuggestions.heldRow(at: 10, rowHeight: 56, count: 0) == nil)
+        #expect(MobileSuggestions.textToEdit(.init(kind: .search, text: "ovens for bread", typedPrefixLength: 5)) == "ovens for bread")
+        #expect(MobileSuggestions.textToEdit(.init(kind: .address, text: "example.com/a")) == "example.com/a")
+        #expect(MobileSuggestions.textToEdit(.init(kind: .site(url: "https://example.com/bread"), text: "How to bake")) == "https://example.com/bread")
+    }
+
     @Test(.bug("https://github.com/crabrowser/cra/issues/1325")) func anotherPortIsAnotherSuggestion() {
         let apps = [MobileSuggestions.Site(title: "App A", url: "http://localhost:3000/"),
                     MobileSuggestions.Site(title: "App B", url: "http://localhost:5173/")]

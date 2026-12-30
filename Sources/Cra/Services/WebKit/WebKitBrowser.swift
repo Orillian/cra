@@ -104,7 +104,8 @@ final class WebKitBrowser: CraBrowser, WKNavigationDelegate, WKUIDelegate, WKDow
     /// ProtectedVideoHandoff's seek, kept for the page's scripts when they are installed again.
     private var resumeScript: String?
     /// Downloads in flight, with their info for the sidebar.
-    private var downloads: [ObjectIdentifier: (download: WKDownload, info: CraDownloadInfo, progress: NSKeyValueObservation?)] = [:]
+    private var downloads: [ObjectIdentifier: (download: WKDownload, info: CraDownloadInfo,
+                                               progress: NSKeyValueObservation?, file: TidyDownloadFiles.WebKitFile)] = [:]
     private static var nextDownloadID: UInt32 = 0x7000_0000
 
     /// Cra's isolated world: PageScript's own script, plus what WebKit doesn't report natively.
@@ -1508,7 +1509,6 @@ final class WebKitBrowser: CraBrowser, WKNavigationDelegate, WKUIDelegate, WKDow
             awaitingInitialRules = false
             heldInteractionState = nil
             audibleOff?.cancel()
-            for (_, d) in downloads { d.progress?.invalidate() }
             if let web = webView {
                 observations.forEach { $0.invalidate() }
                 observations = []
@@ -1587,18 +1587,22 @@ final class WebKitBrowser: CraBrowser, WKNavigationDelegate, WKUIDelegate, WKDow
         let profilePath = incognitoPage ? nil : profile
         DownloadDestinations.destination(profilePath: profilePath, suggestedName: suggestedFilename, replaceExisting: true) { [weak self] dest in
             guard let self, let dest else { return completionHandler(nil) }
-            self.startDownload(download, response: response, to: dest, completionHandler: completionHandler)
+            Task { @MainActor in
+                guard let file = await TidyDownloadFiles.shared.stageWebKit(dest) else { return completionHandler(nil) }
+                self.startDownload(download, response: response, to: file, completionHandler: completionHandler)
+            }
         }
     }
 
-    private func startDownload(_ download: WKDownload, response: URLResponse, to dest: URL,
+    @MainActor
+    private func startDownload(_ download: WKDownload, response: URLResponse, to file: TidyDownloadFiles.WebKitFile,
                                completionHandler: @escaping @MainActor (URL?) -> Void) {
         Self.nextDownloadID &+= 1
         let info = CraDownloadInfo()
         info.identifier = Self.nextDownloadID
         info.url = response.url?.absoluteString ?? ""
-        info.fullPath = dest.path
-        info.suggestedName = dest.lastPathComponent
+        info.fullPath = file.destination.path
+        info.suggestedName = file.destination.lastPathComponent
         info.totalBytes = response.expectedContentLength
         info.state = .inProgress
         let key = ObjectIdentifier(download)
@@ -1613,9 +1617,14 @@ final class WebKitBrowser: CraBrowser, WKNavigationDelegate, WKUIDelegate, WKDow
                 }
             }
         }
-        downloads[key] = (download, info, progress)
+        downloads[key] = (download, info, progress, file)
+        // WKDownload's delegate is weak. Keep it until the transfer ends, even if its tab closes (#3137).
+        DownloadHistory.shared.trackWebKit(info.identifier) {
+            guard self.downloads[key] != nil else { return }
+            download.cancel { _ in self.finish(download, .cancelled) }
+        }
         delegate?.browser(self, didUpdateDownload: info)
-        completionHandler(dest)
+        completionHandler(file.temporary)
     }
 
     func downloadDidFinish(_ download: WKDownload) {
@@ -1631,12 +1640,21 @@ final class WebKitBrowser: CraBrowser, WKNavigationDelegate, WKUIDelegate, WKDow
     private func finish(_ download: WKDownload, _ state: CraDownloadState) {
         guard let d = downloads.removeValue(forKey: ObjectIdentifier(download)) else { return }
         d.progress?.invalidate()
-        d.info.state = state
-        if state == .complete {
-            d.info.receivedBytes = max(d.info.receivedBytes, d.info.totalBytes)
-            d.info.percent = 100
+        Task { @MainActor in
+            let file = await TidyDownloadFiles.shared.finishWebKit(d.file, complete: state == .complete)
+            if let file {
+                d.info.state = .complete
+                d.info.fullPath = file.path
+                d.info.suggestedName = file.lastPathComponent
+                d.info.receivedBytes = max(d.info.receivedBytes, d.info.totalBytes)
+                d.info.percent = 100
+            } else {
+                d.info.state = state == .cancelled ? .cancelled : .interrupted
+            }
+            self.delegate?.browser(self, didUpdateDownload: d.info)
+            DownloadHistory.shared.endWebKit(d.info.identifier, file: file, cancelled: state == .cancelled,
+                                             profile: (self.profile as NSString?)?.lastPathComponent ?? "Default")
         }
-        delegate?.browser(self, didUpdateDownload: d.info)
     }
 
     // MARK: Helpers

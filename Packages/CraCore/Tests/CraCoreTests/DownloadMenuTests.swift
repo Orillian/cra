@@ -58,6 +58,20 @@ struct DownloadMenuTests {
         #expect(DownloadMenu.title(.copyLink, kind: .diskImage, fileName: "big.dmg") == "Copy Download Link")
     }
 
+    @Test(.bug("https://github.com/crabrowser/cra/issues/3137"))
+    func webKitCanCancelAndCopyTheLinkButNotPauseOrReveal() {
+        var item = live(1)
+        item.isWebKit = true
+        #expect(DownloadMenu.sections(for: .live(item), fileExists: { _ in false }) == [[.cancel]])
+        #expect(DownloadMenu.sections(for: .live(item), fileExists: { _ in true }) == [[.cancel]])
+        item.url = "https://example.com/big.dmg?key=1"
+        #expect(DownloadMenu.sections(for: .live(item), fileExists: { _ in true }) == [[.copyLink], [.cancel]])
+        item.cancelled = true
+        #expect(DownloadMenu.sections(for: .live(item), fileExists: { _ in true }) == [[.copyLink], [.hide]])
+        item.url = "blob:https://example.com/1f0c"
+        #expect(DownloadMenu.sections(for: .live(item), fileExists: { _ in true }) == [[.hide]])
+    }
+
     @Test(arguments: [(DownloadMenu.Kind?.some(.image), "photo.heic", "Open Image"), (.pdf, "a.pdf", "Open PDF"),
                       (.zip, "a.zip", "Open Zip Archive"), (nil, "notes.txt", "Open txt"), (nil, "README", "Open File")])
     func openNamesTheKind(kind: DownloadMenu.Kind?, file: String, title: String) {

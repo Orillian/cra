@@ -240,7 +240,7 @@ final class SearchSheet: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         list.delaysContentTouches = false
         list.accessibilityIdentifier = "suggestion-list"
         addSubview(list)
-        let hold = UILongPressGestureRecognizer(target: self, action: #selector(favoriteHeld(_:)))
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(rowHeld(_:)))
         hold.minimumPressDuration = 0.4
         list.addGestureRecognizer(hold)
         addRowViews(upTo: MobileSearchSheet.listedRows)
@@ -453,9 +453,30 @@ final class SearchSheet: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         delegate?.searchSheet(self, didChangeText: text)
     }
 
+    // MARK: Holding a row
+
+    /// A suggestion goes into the field, a favorite is lifted to be moved.
+    @objc private func rowHeld(_ hold: UILongPressGestureRecognizer) {
+        if dragged == nil, !showsFavorites || showsStarters {
+            if hold.state == .began { editSuggestion(at: hold.location(in: list).y) }
+            return
+        }
+        favoriteHeld(hold)
+    }
+
+    /// The suggestion held goes into the field to type on from, with suggestions of its own; a tap opens it (#3147).
+    private func editSuggestion(at y: CGFloat) {
+        let shown = showsStarters ? Array(starters.prefix(rowsInView)) : rows
+        guard let index = MobileSuggestions.heldRow(at: y, rowHeight: MobileSearchSheet.rowHeight, count: shown.count),
+              !rowViews[index].isSwipeOpen else { return }
+        text = MobileSuggestions.textToEdit(shown[index])
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        delegate?.searchSheet(self, didChangeText: text)
+    }
+
     // MARK: Reordering favorites
 
-    @objc private func favoriteHeld(_ hold: UILongPressGestureRecognizer) {
+    private func favoriteHeld(_ hold: UILongPressGestureRecognizer) {
         let count = favorites.count
         let y = hold.location(in: list).y
         let slot = min(max(0, Int(y / MobileSearchSheet.rowHeight)), max(0, count - 1))

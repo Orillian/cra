@@ -3773,6 +3773,37 @@ final class SuggestionScrollTests: BrowserTestCase {
         XCTAssertEqual(field.value as? String, "ovens", "back at the top, what was typed")
     }
 
+    // promise: #3147
+    /// A suggestion held goes into the field to type on from, with suggestions of its own, and nothing opens; also one
+    /// further down, with the list scrolled. A tap still opens one.
+    func testHoldingASuggestionPutsItInTheFieldToEdit() {
+        launch(["-CraFakeSuggestions", "YES"])
+        let field = app.textFields["search-field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.typeText("ovens")
+        let rows = app.descendants(matching: .any)
+        XCTAssertTrue(rows["suggestion-9"].waitForExistence(timeout: 5), "ten rows are listed")
+        let second = rows["suggestion-2"].staticTexts.firstMatch.label
+        XCTAssertTrue(second.hasPrefix("ovens "), second)
+        rows["suggestion-2"].press(forDuration: 0.8)
+        XCTAssertEqual(field.value as? String, second, "the held suggestion is in the field")
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "with the keyboard still up")
+        field.typeText(" x")
+        XCTAssertEqual(field.value as? String, second + " x", "and typing goes on after it")
+        XCTAssertTrue(rows["suggestion-0"].staticTexts[second + " x"].waitForExistence(timeout: 5), "with its own suggestions")
+        keep("suggestion-held")
+
+        let list = app.scrollViews["suggestion-list"]
+        list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9))
+            .press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        sleep(1)
+        let lower = rows["suggestion-4"].staticTexts.firstMatch.label
+        rows["suggestion-4"].press(forDuration: 0.8)
+        XCTAssertEqual(field.value as? String, lower, "the one under the finger, not under its place in the list at rest")
+        rows["suggestion-0"].tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5), "a tap opens it")
+    }
+
     // promise: #3042
     /// Dragged up, the suggestions carry their texts through the field: each step of the list moves the field's text
     /// by as much, with the next one a row's height away, and the last one rests in its place.

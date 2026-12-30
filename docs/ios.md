@@ -65,6 +65,7 @@ Launch arguments put the app in a state for a screenshot or a test:
 | `-CraSpaceLockSpeed <n>` | Runs the locked spaces' 15 minutes n times as fast |
 | `-CraFakeVoice <text>` | What voice search hears instead of the microphone |
 | `-CraClosesWindow YES` | Closes the window when Cra leaves the screen and opens a new one when it comes back, as iOS can, for UI tests |
+| `-CraTakesMemoryWarnings YES` | Takes a Darwin notification named `cra.test.memory-warning` as iOS's low-memory warning, for UI tests (`PageMemoryTests`); `xcrun simctl spawn <udid> notifyutil -p cra.test.memory-warning` sends one |
 | `-CraShowVoice YES` | Holds the voice overlay up, for a screenshot |
 | `-CraOnboarding YES` | Shows onboarding on a test's data folder |
 | `-CraCountHaptics YES` | Counts each haptic tick in its control's accessibility value and a hidden `haptic-count` element, for UI tests; pull to refresh has no control, so it only adds to the total |
@@ -76,7 +77,7 @@ Launch arguments put the app in a state for a screenshot or a test:
 | `-CraTraceSuggestionRide YES` | Lists, in a hidden `suggestion-ride-trace` element, `offset,y,neighbor,x` for every step of the suggestions' scrolling: the list's offset, how far the field's text and the one beside it are from their place, and how far left that one starts when it is too long (`-` in place of the last two for none), in points, for UI tests |
 
 Writing a UI test (`iOS/CraUITests`): pages are `data:` addresses passed with `-CraOpenURL`, so
-no test needs the network. The exceptions are the tests that need a real http(s) page (`PopupTests`' form POSTs, `PlainHTTPTests`, `CertificateTests`, `ExternalLinkTests`, `TabSwitcherIconTests`):
+no test needs the network. The exceptions are the tests that need a real http(s) page (`PopupTests`' form POSTs, `PlainHTTPTests`, `CertificateTests`, `ExternalLinkTests`, `TabSwitcherIconTests`, `PageMemoryTests`):
 `scripts/ios.sh test` starts `iOS/Tests/popup_server.py` on two free plain-HTTP loopback ports for the run (`RecentTabsTests` uses both), plus an untrusted HTTPS port for `CertificateTests`. XCUITest drops quotes from launch arguments, so a test page has none
 (`<button onclick=alert(1234)>`, not `alert('hi')`), and typed addresses have no spaces
 (attributes separated by slashes). Web content changed by script does not reach the test's view

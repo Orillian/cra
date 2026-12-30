@@ -34,7 +34,8 @@ public enum DownloadMenu {
 
     /// The menu's groups, a separator between two. A finished file can be opened, copied, shown,
     /// hidden from the list or trashed; a running or paused one shown (once its file exists),
-    /// paused or resumed and cancelled; a held one kept or discarded (#3051); a failed or cancelled one only hidden.
+    /// cancelled and, where supported, paused or resumed. A held one can be kept or discarded (#3051),
+    /// a failed or cancelled one hidden.
     /// One without its file yet has its address to copy, for a download manager, when that is a web address: a blob: or
     /// data: one opens nowhere else (#3133).
     public static func sections(for row: DownloadList.Listed, fileExists: (String) -> Bool) -> [[Action]] {
@@ -46,6 +47,8 @@ public enum DownloadMenu {
             // Never Show in Finder: a file at its path is another one, its own still has a temporary name.
             if case .held(let hold) = l.row { return [hold.menuAnswers.map(\.menuAction)] }
             let link: [Action] = CopyURL.webAddress(l.url) == nil ? [] : [.copyLink]
+            // WebKit can't pause, and a file at the chosen path isn't its own until it finishes (#3137).
+            if l.isWebKit && l.running { return [link, [.cancel]].filter { !$0.isEmpty } }
             let show: [Action] = l.running && !l.path.isEmpty && fileExists(l.path) ? [.showInFinder] : []
             return [link + show, l.running ? [l.paused ? .resume : .pause, .cancel] : [.hide]].filter { !$0.isEmpty }
         }

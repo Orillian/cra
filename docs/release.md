@@ -456,6 +456,9 @@ build of the same Chrome version. `publish-engine.sh` also writes the file's SHA
 `SHA256_arm64`, `SHA256_x64`; `scripts/pin-engine.py`): commit it with the new `ENGINE_RELEASE`. A build takes no other
 file, also when the one on GitHub was replaced.
 
+An archive from anywhere else goes in with `ENGINE_URL`, and with its own SHA-256 in `ENGINE_SHA256` it is checked the
+same way. A mismatch names both hashes and the CPU, and nothing is installed.
+
 **A release ships an engine with every Chrome security fix.** Pushing a `vX.Y.Z` tag from Claude Code runs
 `scripts/check-engine-release-hook.sh`, which stops the push when `ENGINE_VERSION` lacks a security
 fix Chrome stable has shipped or the stable Mac build Google serves is newer, or when the pinned release lacks the

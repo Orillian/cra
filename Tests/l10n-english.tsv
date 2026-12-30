@@ -143,3 +143,4 @@ Sources/Cra/Services/Import/PhiImporter.swift	Folder	the name a folder or Space 
 Sources/Cra/UI/Settings/MaxPane.swift	Navan Itinerary.pdf	a made-up file in a picture
 Sources/Cra/UI/Windows/ChromiumDialogs.swift	Bubble	a readout's made-up window
 Sources/Cra/UI/Windows/DevToolsWindowChrome.swift	DevTools - 	Chromium's own name for the window
+iOS/Cra/Browser/BrowserPageMemory.swift	_isPlayingAudio	A WebKit property's name
