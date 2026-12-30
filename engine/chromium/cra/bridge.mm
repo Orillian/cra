@@ -292,6 +292,7 @@ extern "C" int CraEngineMain(int argc, const char** argv);
 - (void)endHandover;
 - (void)pageFinishedNavigation:(content::NavigationHandle*)handle;
 - (void)pageLoadingChanged;
+- (void)pageUserActivated;
 - (void)pageProgress:(double)progress;
 - (void)pageFinishedLoad;
 - (void)pageTitleChanged;
@@ -881,6 +882,15 @@ class PageObserver : public content::WebContentsObserver,
   void DidStartLoading() override { [owner_ pageLoadingChanged]; }
   void DidFirstVisuallyNonEmptyPaint() override { [owner_ pageFirstPaint]; }
   void DidStopLoading() override { [owner_ pageLoadingChanged]; }
+  // The first click or key on a page makes the history it added by itself reachable, with no load to say so
+  // (NavigationControllerImpl::NotifyUserActivation; Chrome's own window hears it from the controller, crbug 1477784).
+  // Chromium tells observers first and clears those entries after, so look once it is done (#3109).
+  void FrameReceivedUserActivation(content::RenderFrameHost* frame) override {
+    CraBrowser* __weak owner = owner_;
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE, base::BindOnce(^{
+      [owner pageUserActivated];
+    }));
+  }
   void LoadProgressChanged(double progress) override { [owner_ pageProgress:progress]; }
   void DidFinishLoad(content::RenderFrameHost* frame, const GURL& url) override {
     if (frame->IsInPrimaryMainFrame()) {
@@ -4235,6 +4245,16 @@ static BOOL UninstallExtensionIn(content::BrowserContext* context, NSString* ext
   _canGoBack = history.CanGoBack();
   _canGoForward = history.CanGoForward();
   [_delegate browser:self didChangeLoading:_isLoading canGoBack:_canGoBack canGoForward:_canGoForward];
+}
+
+- (void)pageUserActivated {
+  if (!_contents || _contents->IsBeingDestroyed()) {
+    return;
+  }
+  content::NavigationController& history = _contents->GetController();
+  if (history.CanGoBack() != _canGoBack || history.CanGoForward() != _canGoForward) {
+    [self pageLoadingChanged];
+  }
 }
 
 - (void)pageProgress:(double)progress {
