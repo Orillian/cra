@@ -204,7 +204,8 @@ Each is held against `Tests/Outside/<name>`; `CRA_OUTSIDE_RECORD=new` records it
 a film's reference holds several: `CRA_OUTSIDE_RECORD=1` adds this run's when none there matches it, and a new film has to
 match one of them. A run that fails records nothing. They need Screen Recording and
 Accessibility for the terminal, and a display that is on.
-A scenario with a film first waits for a quieter Mac, five minutes at most (`CRA_FILM_WAIT`, in seconds).
+A scenario with a film first waits for a quieter Mac, five minutes at most (`CRA_FILM_WAIT`, in seconds). One that times
+something itself asks for the same with a line `requires quiet-mac <why>`.
 
 And these act on it as a person or VoiceOver does:
 

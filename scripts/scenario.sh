@@ -231,6 +231,7 @@
 #                               CRA_SCENARIO_VM=1 (the Nightly), run on a Mac
 #   requires layer-backdrop <why>  reads what only the CABackdropLayer path draws: skipped with CRA_FLAGS=backdrop=material
 #   requires macos <major> <why>  checks what only that macOS and later do: skipped on an older one (#1318)
+#   requires quiet-mac <why>   times something itself: a busy Mac is waited out first, as for `film`
 #   requires alone <why>       runs by itself after the others in `all`, never beside them (runs_in_lane)
 #   site-icon <file>           the server's /favicon.ico is that picture of Tests/Fixtures/Pages (else it has none)
 #   port <n>                   serve ${PAGE} on a fixed port (snapshots show the address)
@@ -455,11 +456,12 @@ fi
 
 # A film needs a Mac with time for the camera: other builds make it drop frames and Cra leave out its launch shimmer. Waited
 # for until the load is under twice the cores, up to five minutes (CRA_FILM_WAIT, in seconds); then it is filmed as it is.
-if grep -q '^film ' "$FILE"; then
+# So does a scenario that times a thing itself (requires quiet-mac): easel's 30 ms for a capture took longer at a load of 70.
+if grep -qE '^(film |requires quiet-mac)' "$FILE"; then
   quiet_by=$((SECONDS + ${CRA_FILM_WAIT:-300}))
   busy() { [ "$(sysctl -n vm.loadavg | awk '{print int($2)}')" -ge $((2 * $(sysctl -n hw.ncpu))) ]; }
   if busy; then
-    echo "$NAME: waits for a quieter Mac to film (load $(sysctl -n vm.loadavg | awk '{print $2}'))"
+    echo "$NAME: waits for a quieter Mac (load $(sysctl -n vm.loadavg | awk '{print $2}'))"
     while busy && [ $SECONDS -lt $quiet_by ]; do sleep 5; done
   fi
 fi
