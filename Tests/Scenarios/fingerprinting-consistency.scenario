@@ -1,3 +1,4 @@
+# promise: #3227
 # With Fingerprinting protection on, what a page reads back doesn't contradict itself (#3227): a pixel reads the same alone
 # as in the whole canvas, pixels written back and read again stay put, one colour is still at most 3 levels off, and a
 # shared worker sees the page's 8 cores. Cloudflare's check looped in Cra with it on. cra_noise.h has the arithmetic
