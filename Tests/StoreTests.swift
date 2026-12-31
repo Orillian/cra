@@ -169,6 +169,7 @@ enum StoreTests {
             { moveTabUpAndDown() },
             { moveTabToFolder() },
             { moveFolderToSpace() },
+            { turnFolderIntoSpace() },
             { dropOnTheItemsOwnSpace() },
             { folderPeek() },
             { folderPeekAfterClosing() },
@@ -6082,6 +6083,77 @@ enum StoreTests {
         expect(store.selectedTabID(in: a.id, window: window.id).map { ![t1.id, t2.id, t3.id].contains($0) } ?? true, "source selection does not follow moved tab")
         store.moveTab(folder.id, toSpace: b.id, window: nil)
         expect(store.children(of: b.pinnedContainerID).map(\.id) == [existing.id, folder.id] && store.children(of: folder.id).map(\.id) == [t1.id, nested.id, t3.id], "moving to own space does nothing")
+    }
+
+    /// Turn “…” into Space: the folder's name, icon and rows make a Space on the same profile, Pinned's in Pinned and
+    /// Today's in Today, in order, and the folder goes.
+    // promise: #3239
+    @MainActor
+    private static func turnFolderIntoSpace() {
+        let store = AppComposition(clock: ManualScheduler()).store
+        let work = store.createProfile(name: "Work")
+        let home = store.createSpace(title: "Home", emoji: "🏠", focus: false)
+        store.setProfile(work.id, forSpace: home.id)
+        let first = store.createTab(url: "https://example.com/first", in: home.id, pinned: true, select: false)
+        let folder = store.createFolder(named: "Trip", in: home.pinnedContainerID)
+        let last = store.createTab(url: "https://example.com/last", in: home.id, pinned: true, select: false)
+        let t1 = store.createTab(url: "https://example.com/t1", pinned: true, select: false, parent: folder.id)
+        let nested = store.createFolder(named: "N", in: folder.id)
+        let t2 = store.createTab(url: "https://example.com/t2", pinned: true, select: false, parent: nested.id)
+        let t3 = store.createTab(url: "https://example.com/t3", pinned: true, select: false, parent: folder.id)
+        let window = store.addWindow(spaceID: home.id, frame: nil), other = store.addWindow(spaceID: home.id, frame: nil)
+        store.selectTab(t2.id, window: window.id)
+        store.selectTab(first.id, window: other.id)
+        let spaces = store.orderedSpaces.count, archived = store.archive.count
+        guard let made = store.turnFolderIntoSpace(folder.id, window: window.id), let space = store.space(made) else {
+            return expect(false, "a pinned folder turns into a Space")
+        }
+        expect(space.title == "Trip" && space.profileID == work.id, "the Space has the folder's name and its Space's profile")
+        expect(store.children(of: space.pinnedContainerID).map(\.id) == [t1.id, nested.id, t3.id]
+            && store.children(of: nested.id).map(\.id) == [t2.id], "Pinned holds the folder's rows in order, a folder inside whole")
+        expect(store.children(of: space.todayContainerID).isEmpty, "nothing of it goes to Today")
+        expect(store.item(folder.id) == nil && store.children(of: home.pinnedContainerID).map(\.id) == [first.id, last.id],
+               "the folder is gone and its neighbours stay")
+        expect(store.orderedSpaces.count == spaces + 1 && store.archive.count == archived, "one Space more, nothing archived")
+        expect(store.focusedSpaceID(window: window.id) == made && store.selectedTabID(window: window.id) == t2.id,
+               "the window shows the new Space with the open tab still open")
+        expect(store.focusedSpaceID(window: other.id) == home.id && store.selectedTabID(window: other.id) == first.id, "another window stays")
+        expect(store.integrityProblems().isEmpty, "sound after a pinned folder")
+
+        // An empty folder makes an empty Space, shown though no tab came along.
+        let empty = store.createFolder(named: "Later", in: home.pinnedContainerID)
+        store.focusSpace(home.id, window: window.id)
+        let later = store.turnFolderIntoSpace(empty.id, window: window.id)
+        expect(later != nil && store.focusedSpaceID(window: window.id) == later && store.item(empty.id) == nil, "an empty folder too")
+
+        // A group in Today, on cards and, with a group left inside it, off them: that one unpacks in its place.
+        for cards in [true, false] {
+            store.settings.folderCards = true
+            let a = store.createTab(url: "https://example.com/a", in: home.id, select: false)
+            guard let group = store.newGroup(with: a.id) else { return expect(false, "a group in Today") }
+            let inner = store.newGroup(inside: group)
+            let b = store.createTab(url: "https://example.com/b", select: false, parent: inner)
+            let c = store.createTab(url: "https://example.com/c", select: false, parent: inner)
+            store.moveItem(a.id, to: group, index: 0)
+            let d = store.createTab(url: "https://example.com/d", select: false, parent: group)
+            store.settings.folderCards = cards
+            let rows = store.children(of: group).map(\.id), tabs = store.tabs(under: group).map(\.id)
+            expect(Set(tabs) == [a.id, b.id, c.id, d.id] && rows.contains { $0 == inner }, "the group holds its four tabs, two in a group inside")
+            guard let made = store.turnFolderIntoSpace(group, window: window.id), let space = store.space(made) else {
+                return expect(false, "a group in Today turns into a Space")
+            }
+            expect(store.children(of: space.pinnedContainerID).isEmpty && store.tabs(under: space.todayContainerID).map(\.id) == tabs,
+                   "Today holds the group's tabs in order, cards \(cards)")
+            expect(!cards || store.children(of: space.todayContainerID).map(\.id) == rows, "a group inside stays one on cards")
+            expect(store.item(group) == nil && store.integrityProblems().isEmpty, "the group is gone, cards \(cards)")
+        }
+
+        // Nowhere to go from an incognito window.
+        let secret = store.addIncognitoWindow(frame: nil)
+        if let sid = store.window(secret.id).focusedSpaceID, let today = store.space(sid)?.todayContainerID {
+            let hidden = store.createFolder(named: "Secret", in: today)
+            expect(store.spacePlan(forFolder: hidden.id) == nil && store.turnFolderIntoSpace(hidden.id, window: secret.id) == nil, "not in incognito")
+        }
     }
 
     /// Items let go on the icon of the space they are in stay where they are: Today tabs went to the top of Today, and
