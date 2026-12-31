@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """scripts/perf/slower.py: when a build counts as slower than the baseline, and when it is only noise."""
 import importlib.util
+import json
 from pathlib import Path
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,6 +46,65 @@ class CompareTests(unittest.TestCase):
         lines, bad = slower.compare({SWITCH: [40]}, {})
         self.assertTrue(bad)
         self.assertIn("MISSING", lines[0])
+
+
+class ReportTests(unittest.TestCase):
+    """What report.py makes of a run's files."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+
+    def write(self, name, text):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def test_a_film_without_late_frames_and_one_with(self):
+        def film(gaps):
+            at = [sum(gaps[:i]) for i in range(len(gaps) + 1)]
+            return {"frames": [[t, i / (len(at) - 1), 0] for i, t in enumerate(at)]}
+        self.assertEqual(slower.report.late(film([8.33] * 40)), 0)
+        self.assertGreater(slower.report.late(film([8.33] * 20 + [50] + [8.33] * 19)), 9)
+        self.assertGreater(slower.report.late(film([16.7] * 20)), 45)
+        self.assertIsNone(slower.report.late({"frames": [[0, 1, 0]]}))
+
+    def test_the_slow_end_of_a_spring_is_no_late_frame(self):
+        frames = [[i * 8.33, i / 40, 0] for i in range(40)] + [[400, 0.98, 0], [500, 1, 0]]
+        self.assertEqual(slower.report.late({"frames": frames}), 0)
+
+    def test_what_held_the_main_thread_belongs_to_the_command_before_it(self):
+        spaces = "".join(f"{i} mark cra://action/nextSpace\n{i}.1 stall 20.0\n" for i in range(5))
+        path = self.write("hitch.log", "0 clock 1\n" + spaces + "10 mark cra://action/nextSpace\n10.1 stall 9.0\n10.2 stall 11.0\n"
+                          "11 mark cra://action/toggleSidebar\n11.1 mark page-shown\n11.2 stall 30.0\n")
+        self.assertEqual(slower.report.held(path), {"space": [20.0], "sidebar": [30.0]})
+
+    def test_a_round_of_long_use_and_a_video(self):
+        reading = lambda n, mb: json.dumps({"round": n, "at": "round", "all": {"fpMB": mb}})
+        self.write("soak/soak.jsonl", "\n".join([reading(4, 300), reading(8, 320), reading(12, 316)]))
+        at = lambda name, t, cpu, energy: json.dumps({"at": name, "t": t, "m": {"cpuNs": cpu, "energyNj": energy}})
+        self.write("pages/result.jsonl", at("video-start", 10, 0, 0) + "\n" + at("video-end", 20, 1e9, 5e9))
+        self.write("pages/marks.jsonl", "\n".join([json.dumps({"kind": "work", "ms": 42, "recv": 5000}),
+                   *(json.dumps({"kind": "video", "recv": 10000 + i * 1000, "shown": i * 60, "dropped": i * 2}) for i in range(5))]))
+        rows = slower.report.load(str(self.root))
+        self.assertEqual(rows["long use: memory left behind (MB a round)"], 2)
+        self.assertEqual((rows["page: its own work (ms)"], rows["page: video frames shown (/s)"]), (42, 58))
+        self.assertEqual((rows["page: video, CPU (%)"], rows["page: video, energy (mW)"]), (10, 500))
+
+
+class BigSidebarTests(unittest.TestCase):
+    def test_five_hundred_tabs_each_in_one_place(self):
+        spec = importlib.util.spec_from_file_location("big", ROOT / "scripts/perf/big-sidebar.py")
+        big = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(big)
+        made = big.sidebar("http://127.0.0.1:1/bench.html")
+        tabs = [i for i in made["items"] if "tab" in i["data"]]
+        listed = [child for i in made["items"] for child in i["children"]]
+        self.assertEqual((len(made["spaces"]), len(tabs), len({t["data"]["tab"]["_0"]["url"] for t in tabs})), (5, 500, 500))
+        self.assertEqual(sorted(listed), sorted(t["id"] for t in tabs))
+        self.assertEqual(len({i["id"] for i in made["items"]}), len(made["items"]))
 
 
 class JudgeTests(unittest.TestCase):
@@ -96,7 +157,6 @@ class JudgeTests(unittest.TestCase):
         self.assertEqual((code, len(taken), said[-1]), (1, 3, "SLOWER: app size (MB)"))
 
     def test_every_row_of_the_baseline_has_its_part_of_the_bench(self):
-        import json
         for row in json.loads((ROOT / "Tests/Speed/m2-max.json").read_text())["rows"]:
             self.assertTrue(slower.mode_of(row) or row == "app size (MB)", row)
 
