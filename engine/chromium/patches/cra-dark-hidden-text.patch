@@ -1,0 +1,71 @@
+diff --git a/third_party/blink/renderer/core/paint/text_fragment_painter.cc b/third_party/blink/renderer/core/paint/text_fragment_painter.cc
+--- a/third_party/blink/renderer/core/paint/text_fragment_painter.cc
++++ b/third_party/blink/renderer/core/paint/text_fragment_painter.cc
+@@ -43,6 +43,7 @@
+ #include "third_party/blink/renderer/platform/transforms/affine_transform.h"
+ #include "third_party/blink/renderer/platform/wtf/text/ascii_ctype.h"
+ #include "third_party/blink/renderer/platform/wtf/text/unicode.h"
++#include "ui/gfx/color_utils.h"
+ #include "ui/gfx/geometry/rect_conversions.h"
+ 
+ namespace blink {
+@@ -100,6 +101,42 @@
+   return {box_rect, selection_offset};
+ }
+ 
++// Cra #3227: text in the colour of the dark box behind it is there to be out of
++// sight. Force dark lightens any dark text and leaves a dark background as it
++// is, so such text showed as white marks. True when the nearest background
++// around the text is as dark as the text and one can't be told from the other.
++// Only that background counts: on a light box, an image or a see-through colour
++// the text is lightened as ever.
++bool CraIsDarkTextOutOfSight(const LayoutObject& layout_object,
++                             const Color& text_color) {
++  // Below this ratio (1 is the same colour) nobody reads the text.
++  constexpr float kOutOfSightContrast = 1.1f;
++  if (!text_color.IsOpaque()) {
++    return false;
++  }
++  for (const LayoutObject* box = layout_object.Parent(); box;
++       box = box->Parent()) {
++    const ComputedStyle& style = box->Style();
++    if (style.HasBackgroundImage() ||
++        style.BackgroundClip() == EFillBox::kText) {
++      return false;
++    }
++    const Color ground =
++        style.VisitedDependentColorFast(GetCSSPropertyBackgroundColor());
++    if (ground.IsFullyTransparent()) {
++      continue;
++    }
++    // Dark enough that force dark keeps it (kDefaultBackgroundBrightnessThreshold
++    // is well above this luminance), so text left as it is matches it.
++    return ground.IsOpaque() &&
++           color_utils::GetRelativeLuminance4f(ground.toSkColor4f()) < 0.18f &&
++           color_utils::GetContrastRatio(text_color.toSkColor4f(),
++                                         ground.toSkColor4f()) <
++               kOutOfSightContrast;
++  }
++  return false;
++}
++
+ inline const InlineCursor& InlineCursorForBlockFlow(
+     const InlineCursor& cursor,
+     std::optional<InlineCursor>* storage) {
+@@ -741,8 +778,14 @@
+   InlinePaintContext::ScopedPaintOffset scoped_paint_offset(paint_offset,
+                                                             inline_context_);
+ 
+-  AutoDarkMode auto_dark_mode(
+-      PaintAutoDarkMode(style, DarkModeFilter::ElementRole::kForeground));
++  // Cra #3227: decided as the background is, so it stays the same as it.
++  // Selected text is lightened: a spoiler is read by selecting it.
++  const bool out_of_sight =
++      style.ForceDark() && !selection &&
++      CraIsDarkTextOutOfSight(*layout_object, text_style.fill_color);
++  AutoDarkMode auto_dark_mode(PaintAutoDarkMode(
++      style, out_of_sight ? DarkModeFilter::ElementRole::kBackground
++                          : DarkModeFilter::ElementRole::kForeground));
+ 
+   HighlightPainter::Case highlight_case = highlight_painter.PaintCase();
+   switch (highlight_case) {

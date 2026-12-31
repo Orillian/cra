@@ -1,0 +1,10 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Text a page keeps out of sight</title>
+<!-- A dark page with a see-through frame. In the frame: a dark box with a line in the box's own colour and one in a
+     light colour, a light card with dark text, and dark text faint but readable on a dark box. Each line is 40px. -->
+<style>
+  html, body { margin: 0; background: #000; color: #eee; }
+  iframe { position: absolute; left: 0; top: 0; width: 300px; height: 160px; border: 0; }
+</style>
+<iframe srcdoc='<style>body{margin:0;font:16px/40px Menlo}p{margin:0;height:40px}.box{background:rgb(35,35,35);color:rgb(230,230,230)}.hidden{color:rgb(35,35,35)}.card{background:rgb(250,250,250);color:rgb(35,35,35)}.faint{color:rgb(75,75,75)}</style><div class="box"><p class="hidden">&#9608;&#9608;&#9608;&#9608;&#9608;&#9608;&#9608;&#9608;</p><p>&#9608;&#9608;&#9608;&#9608;&#9608;&#9608;&#9608;&#9608;</p></div><p class="card">&#9608;&#9608;&#9608;&#9608;&#9608;&#9608;&#9608;&#9608;</p><div class="box"><p class="faint">&#9608;&#9608;&#9608;&#9608;&#9608;&#9608;&#9608;&#9608;</p></div>'></iframe>
