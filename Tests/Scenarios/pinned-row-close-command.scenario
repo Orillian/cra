@@ -43,3 +43,9 @@ wait 1
 cra://debug?modifierFlags=0
 cra://debug?itemParent=n=kept
 expect-log Cra: item parent n=kept: none$
+
+# ⇧⌘T brings it back, pinned in its folder as it was.
+cra://action/reopenClosedTab
+wait 2
+cra://debug?itemParent=n=kep
+expect-log Cra: item parent n=kep: .* / New Folder$
