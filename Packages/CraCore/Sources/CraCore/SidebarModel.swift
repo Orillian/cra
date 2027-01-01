@@ -998,6 +998,9 @@ public struct AppSettings: Codable, Equatable {
     public var mediaFolders: [MediaLibrary.Folder] = MediaLibrary.Folder.allCases
     /// Files taken off Library ▸ Media with Arc's "Hide from Arc" (the file stays on disk).
     public var mediaHidden: [String] = []
+    /// When Clear Downloads last emptied the downloads (#652): the Library button's list leaves out what was in the
+    /// Downloads folder by then. A time and not the files' names, and Library ▸ Media keeps showing them.
+    public var downloadsClearedAt: Date?
     /// Arc's Settings ▸ Links ▸ "Archive Little Arcs after:".
     public var littleWindowArchiveAfter: LittleWindowArchive = .sixHours
     /// Arc's Settings ▸ Advanced "When opening Arc, restore windows from previous session", on by default.
@@ -1745,6 +1748,7 @@ extension AppSettings {
         tabContainersEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .tabContainersEnabled)) ?? true
         mediaFolders = (try? c.decodeIfPresent([MediaLibrary.Folder].self, forKey: .mediaFolders)) ?? MediaLibrary.Folder.allCases
         mediaHidden = (try? c.decodeIfPresent([String].self, forKey: .mediaHidden)) ?? []
+        downloadsClearedAt = (try? c.decodeIfPresent(Date.self, forKey: .downloadsClearedAt)) ?? nil
         littleWindowArchiveAfter = (try? c.decodeIfPresent(LittleWindowArchive.self, forKey: .littleWindowArchiveAfter)) ?? .sixHours
         restoreWindows = try c.decodeIfPresent(Bool.self, forKey: .restoreWindows) ?? true
         startOnNewTab = try c.decodeIfPresent(Bool.self, forKey: .startOnNewTab) ?? false

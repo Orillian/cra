@@ -201,7 +201,7 @@ public struct UsageStats: Codable, Equatable, Sendable {
     /// when a report goes out. A feature Arc never had is reported like any other switch (Victor, 1 Dec 2026), so
     /// its use shows and an unused one can be cleaned up.
     public static let unreportedSettings: Set<String> = [
-        "language", "commandBarExcludedSites", "developerHosts", "disabledDefaultDeveloperHosts", "ignoreCacheHosts", "autoPictureInPictureSites", "autoPictureInPicturePausedUntil", "keepActiveSites", "linkRoutes", "mediaFolders", "mediaHidden",
+        "language", "commandBarExcludedSites", "developerHosts", "disabledDefaultDeveloperHosts", "ignoreCacheHosts", "autoPictureInPictureSites", "autoPictureInPicturePausedUntil", "keepActiveSites", "linkRoutes", "mediaFolders", "mediaHidden", "downloadsClearedAt",
         "downloadLocations", "newDocumentApps", "newTabPageAddress", "profileAutoArchive", "askToCleanUpTabs", "oldTabsCardAnswers", "hasSeenImportPrompt", "introPlayed", "toolbarDefaultMigrated", "newTabButtonDefaultMigrated", "commandBarScopeMigrated", "splitStacksDefaultMigrated", "backgroundTabsBelowCurrentDefaultMigrated",
         "littleWindowOnOptionCommandClickDefaultMigrated", "warnBeforeQuittingDefaultMigrated", "siteSearchHistoryDefaultMigrated",
         "autoArchiveDays", "sendAnonymousData", "shareUsageStats", "askedToShare", "askedToStar", "customBlocklists", "disabledCustomBlocklists", "strictListsVersion",

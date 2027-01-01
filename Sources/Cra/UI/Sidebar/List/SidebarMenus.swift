@@ -728,6 +728,16 @@ enum SidebarMenus {
         }
     }
 
+    /// Asks first, as Clear Archive does: the files stay, but nothing brings the list back (#652).
+    static func confirmClearDownloads(incognito: Bool, in window: NSWindow? = nil) {
+        let alert = AppDialog.downloadsClearing()
+        if let window = window ?? AppDialog.parentWindow {
+            alert.present(over: window) { if $0 == .alertFirstButtonReturn { DownloadHistory.shared.clearAll(incognito: incognito) } }
+        } else if alert.runModal() == .alertFirstButtonReturn {
+            DownloadHistory.shared.clearAll(incognito: incognito)
+        }
+    }
+
     // MARK: Splits
 
     static func addLiveFolderPlugins(to menu: NSMenu, space: UUID, store: SidebarStore, window: NSWindow?) {

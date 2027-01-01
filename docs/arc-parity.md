@@ -1113,7 +1113,8 @@ intensity slider dragged end to end (CraCore `SpaceStyleControls`; the app's `Wa
   does an archived tab picked in the command bar (scenario command-bar-archived-follows-routes; Arc's own way not seen). A click on a
   downloaded picture previews it over the dimmed Library like a Media pick; other files open in their app (#2320, giladgd's
   picture of Arc; Cra: scenario library-download-picture-previews). Downloads' empty page: "Come back after you've found some cool stuff to
-  save." Cra's Open Downloads Folder and Clear Archive moved to the rail buttons' right-click.
+  save." Cra's Open Downloads Folder and Clear Archive moved to the rail buttons' right-click. Clear Downloads (not in Arc, GitHub #652)
+  is there too: it asks first, empties Library ▸ Downloads and the hover list, and leaves every file where it is.
 - A media pick's menu (its tile's right-click and the preview's ⋯): Copy Image, —, Send via iMessage,
   AirDrop, —, Show in Finder, —, Hide from Arc (Cra: "Hide from Cra"; the file stays on disk).
 - The selected rail page's glyph and the Spaces page's + take the space's colours (an olive space: a
