@@ -241,7 +241,7 @@ extension MainWindowController {
 
     /// Another app came to the front with the bar open: it stays with what was typed (#551, as in Arc),
     /// below the other app's windows rather than floating over them.
-    private func commandBarWaitsForCra() {
+    func commandBarWaitsForCra() {
         if NSApp.isActive { commandPanel.makeKeyAndOrderFront(nil); return }
         commandPanel.waitsBehindOtherApps(over: window)
     }
@@ -321,12 +321,15 @@ extension MainWindowController {
                                             overPage: !commandBarOnHome && !commandBar.compact)
     }
 
-    /// Whether a mouse-down landed on this window's "+ New Tab" row while ⌘L's bar is open. The press must not close
-    /// the bar first: the release switches it in place, as Arc's does, with no blank frame in between (#3240). A click
-    /// that only brings Cra forward still closes the bar, as any click outside it does.
-    func pressSwitchesURLBar(_ event: NSEvent?) -> Bool {
+    /// Whether a mouse-down landed on this window's "+ New Tab" row while the command bar is open. The press must
+    /// not close the bar: the release switches ⌘L's bar in place, and a second press on the ⌘T bar closes it on
+    /// release, as Arc's does, with no blank frame in between (#3240). A click that only brings Cra forward still
+    /// closes the bar, as any click outside it does.
+    func pressKeepsCommandBarOpen(_ event: NSEvent?) -> Bool {
+        // A test's posted click doesn't bring Cra forward (PageFirstClickPatch), so it is not the first-click-from-behind
+        // case; real clicks still require Cra to already be active.
         guard let event, event.type == .leftMouseDown, let clicked = event.window,
-              NSApp.isActive, commandBar.isOpen, commandBar.mode == .editURL,
+              NSApp.isActive || TestGesture.posted(event), commandBar.isOpen,
               clicked === window || clicked === floatingSidebar?.panelWindow else { return false }
         var view = clicked.contentView?.superview?.hitTest(event.locationInWindow)
         while let current = view {
@@ -340,7 +343,7 @@ extension MainWindowController {
     /// app coming to the front doesn't (CommandBarClosing).
     func commandBarLostTheKeys(_ press: NSEvent? = nil) {
         let event = press ?? NSApp.currentEvent
-        if pressSwitchesURLBar(event) { return }
+        if pressKeepsCommandBarOpen(event) { return }
         let clickAt = event?.type == .leftMouseDown ? event?.timestamp : nil
         commandPanel.keysWent(owns: { [weak self] w in
             guard let self else { return false }

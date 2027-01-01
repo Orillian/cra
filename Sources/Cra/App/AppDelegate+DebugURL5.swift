@@ -1067,7 +1067,10 @@ extension AppDelegate {
             }
             let p = row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil)
             if dict["openFirstURL"] == "1", let first = self.mainWindows.first { first.openCommandBar(.editURL) }
-            let state = { "bar=\(target.commandBar.isOpen ? 1 : 0) mode=\(target.commandBar.mode == .newTab ? "newTab" : "editURL")" }
+            let state = { "bar=\(target.commandBar.isOpen ? 1 : 0) mode=\(target.commandBar.mode == .newTab ? "newTab" : "editURL") panelKey=\(target.commandPanel.isKeyWindow ? 1 : 0)" }
+            let outside = dict["releaseOutside"] == "1"
+                ? NSPoint(x: w.frame.width * 0.7, y: w.frame.height * 0.5)
+                : p
             let down = NSEvent.mouseEvent(with: .leftMouseDown, location: p, modifierFlags: [],
                                           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
                                           context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
@@ -1075,7 +1078,8 @@ extension AppDelegate {
             TestGesture.button(.leftMouseDown, at: p, in: w)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                 CraLog.note("press new tab row \(label): held \(state())")
-                TestGesture.button(.leftMouseUp, at: p, in: w)
+                if outside != p { TestGesture.button(.leftMouseDragged, at: outside, in: w) }
+                TestGesture.button(.leftMouseUp, at: outside, in: w)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                     let first = self.mainWindows.first.map { w in
                         "bar=\(w.commandBar.isOpen ? 1 : 0) mode=\(w.commandBar.mode == .newTab ? "newTab" : "editURL")"

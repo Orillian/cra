@@ -15,5 +15,5 @@ wait 1
 cra://debug?activate=1
 cra://dismiss
 cra://debug?pressNewTabRow=other&window=1&openFirstURL=1&lostKeysFirst=1
-expect-log press new tab row other: released bar=1 mode=newTab first=bar=0 mode=editURL
+expect-log press new tab row other: released bar=1 mode=newTab panelKey=[01] first=bar=0 mode=editURL
 reject-log fault:

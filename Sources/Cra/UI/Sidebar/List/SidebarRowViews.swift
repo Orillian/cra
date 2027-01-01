@@ -4682,6 +4682,13 @@ final class NewTabRowView: SidebarRowView {
         preview.frame = NSRect(x: x - SidebarText.inset, y: label.frame.maxY, width: w, height: ph)
     }
 
+    override func mouseUp(with event: NSEvent) {
+        super.mouseUp(with: event)
+        // A press dragged off the row clears SidebarRowView.press and never reaches click: the bar was kept open on
+        // the press, so the release gives its panel the keys back (#3240).
+        list?.actions.newTabPressCancelled()
+    }
+
     override func click(_ event: NSEvent, at point: NSPoint, clickCount: Int) { open(pasting: event.modifierFlags.contains(.command)) }
 
     /// VoiceOver's press does what the row's name says. macOS 26 gives a row that only takes clicks no press of its own (#3240).
