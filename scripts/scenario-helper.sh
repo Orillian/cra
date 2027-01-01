@@ -33,3 +33,7 @@ films_with_holes() {
     [[ "$p" == "film "*": this film leaps from "* || "$p" == "film "*" [a damaged film: "*"]" || "$p" == "film "*": nothing read (no film: macOS's "* ]] || return 1
   done
 }
+
+# another_space <cra.log>...: whether Cra started while another macOS Space was in front (an app in full screen): its launch
+# shimmer says so, and has nothing to play over. Nothing of that run is on screen, so a failure in it says nothing about Cra.
+another_space() { grep -qsE 'launch shimmer: main[0-9]+ not on screen, none$' "$@"; }

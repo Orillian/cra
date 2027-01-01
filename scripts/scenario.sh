@@ -1632,8 +1632,14 @@ collect_crash_reports "$HOME/Library/Logs/DiagnosticReports" "$STARTED" "$OUT" "
 
 # A film with pictures missing says nothing sure of the movement, so the scenario runs again, three times at most. The camera's holes fall
 # elsewhere the next time; an app that hangs there does it every time, and fails.
-if [ "${CRA_FILM_TRY:-1}" -lt 3 ] && films_with_holes ${PROBLEMS[@]+"${PROBLEMS[@]}"}; then
-  echo "$NAME: a film with pictures missing, again (run $((${CRA_FILM_TRY:-1} + 1)) of 3)"
+# The same for a run that failed while another Space was in front; it waits for that one to go first.
+AGAIN=""
+if [ "${CRA_FILM_TRY:-1}" -lt 3 ] && [ ${#PROBLEMS[@]} -gt 0 ]; then
+  if films_with_holes "${PROBLEMS[@]}"; then AGAIN="a film with pictures missing"
+  elif another_space "$DATA"/cra*.log; then AGAIN="another Space was in front as Cra started"; sleep "${CRA_SPACE_WAIT:-30}"; fi
+fi
+if [ -n "$AGAIN" ]; then
+  echo "$NAME: $AGAIN, again (run $((${CRA_FILM_TRY:-1} + 1)) of 3)"
   trap - EXIT; cleanup
   CRA_FILM_TRY=$((${CRA_FILM_TRY:-1} + 1)) exec "$ROOT/scripts/scenario.sh" "$NAME"
 fi
