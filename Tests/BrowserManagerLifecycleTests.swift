@@ -7044,13 +7044,18 @@ enum BrowserManagerLifecycleTests {
                "the bar is the page's top-right corner (got \(ra.themeColor))")
 
         rb.browser.setLoading(true)
+        manager.browser(rb.browser, didReportBackgroundColor: "#FFFFFF")
+        expect(rb.toolbarDisplayColor.isEmpty, "a background report while loading isn't the loaded page's toolbar")
         rb.browser.setLoading(false)
         expect(captures(rb) == 0, "a page loading behind isn't read: it paints nothing")
+        expect(rb.toolbarDisplayColor == "#FFFFFF" && rb.themeColor.isEmpty && store.item(b)?.tab?.themeColor == nil,
+               "a loaded background page has a provisional tint before it is shown, without saving a corner sample")
         manager.show(b, focus: false)
+        expect(rb.toolbarDisplayColor == "#FFFFFF", "the first visible toolbar doesn't fall back to the canvas")
         expect(captures(rb) == 1, "it is read when it comes on screen")
         rb.browser.reply(to: "Page.captureScreenshot", with: screenshot(header: (0x20, 0x30, 0x40), below: (0x20, 0x30, 0x40)))
         await settle(rb, to: "#203040")
-        expect(rb.themeColor == "#203040", "the page read on screen gives its bar (got \(rb.themeColor))")
+        expect(rb.themeColor == "#203040" && rb.toolbarDisplayColor == "#203040", "the page read on screen gives its bar (got \(rb.themeColor))")
         manager.show(a, focus: false)
         manager.show(b, focus: false)
         expect(captures(rb) == 0, "a page already read isn't read again when it comes back")
@@ -7061,7 +7066,25 @@ enum BrowserManagerLifecycleTests {
         rb.browser.reply(to: "Page.captureScreenshot", with: screenshot(header: (0xFF, 0x00, 0x00), below: (0xFF, 0x00, 0x00)))
         await settle(rb, to: "#FF0000")
         expect(rb.themeColor == "#203040", "a reading of the page before a new load doesn't colour the new one")
+
+        let c = store.createTab(url: "https://example.test/peek").id
+        let source = BrowserManager(store: store, favicons: FaviconCache(), container: NSView())
+        let page = source.ensureRuntime(for: c)!.browser
+        page.setLoading(true)
+        page.setLoading(false)
+        _ = source.release(c)
+        let nav = page.navigationStarts
+        let rc = manager.adopt(page, for: c, toolbarColor: "#F6F8FA", backgroundColor: "#FFFFFF")
+        expect(rc.toolbarDisplayColor == "#F6F8FA" && store.item(c)?.tab?.themeColor == "#F6F8FA" && rc.toolbarReadLoad == nav,
+               "a live Peek hands the tab its sampled tint before it can be shown")
+        manager.show(c, focus: false)
+        expect(rc.toolbarDisplayColor == "#F6F8FA" && captures(rc) == 1 && page.navigationStarts == nav,
+               "the first visible bar keeps the Peek tint and reads the new viewport without a navigation")
+        page.reply(to: "Page.captureScreenshot", with: screenshot(header: (0xEF, 0xEF, 0xEF), below: (0xFF, 0xFF, 0xFF)))
+        await settle(rc, to: "#EFEFEF")
+        expect(rc.toolbarDisplayColor == "#EFEFEF", "the new viewport's actual corner supersedes the transferred tint")
         manager.closeAll()
+        source.closeAll()
     }
 
     /// The toolbar's colour and the switcher's thumbnail copied from the frame on screen, no screenshot taken; a copy

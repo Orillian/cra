@@ -69,6 +69,14 @@ final class TabRuntime {
     var errorPageTitle = ErrorPageTitle()
     /// The toolbar's colour as read off the page (ToolbarSampler), "" until read.
     var themeColor: String = ""
+    /// A page that finished loading behind has its background, but not a corner sample. Use that known colour until
+    /// its first visible paint can be sampled; never save the provisional background as the tab's sampled colour.
+    var toolbarDisplayColor: String {
+        if HexColor.components(themeColor) != nil { return themeColor }
+        guard browser.hasCommittedLoad, !browser.showsPageLoading,
+              finishedNavigation == browser.navigationStarts else { return "" }
+        return backgroundColor
+    }
     /// The page finished a load that hasn't been read for the toolbar yet: it loaded behind,
     /// where it paints nothing, so it is read when it comes on screen (#629).
     var toolbarSamplePending = false
@@ -741,7 +749,8 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
     /// to a tab): it keeps its history, scroll position and page state. `style`: what the Little Window put on the
     /// page, kept so its boost's script doesn't run again; the theme data becomes the tab's space's.
     @discardableResult
-    func adopt(_ browser: CraBrowser, for tabID: UUID, from origin: String = "a Little Window's", style: PageStyle? = nil) -> TabRuntime {
+    func adopt(_ browser: CraBrowser, for tabID: UUID, from origin: String = "a Little Window's", style: PageStyle? = nil, toolbarColor: String? = nil,
+               backgroundColor: String? = nil) -> TabRuntime {
         transferDownloadSource(browser, tab: tabID)
         if let host = browser.hostWindow, let parent = host.parent { parent.removeChildWindow(host) }
         browser.containerView.removeFromSuperview()
@@ -750,6 +759,20 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
         if let style {
             rt.style = style
             style.applyTheme(to: browser, settings: styleSettings(tabID))
+        }
+        // The live page was already visible in its Little Window. Keep its known tint through the move, then
+        // sample the corner at the new viewport size. There may be no new navigation or load-end callback.
+        if browser.hasCommittedLoad {
+            if let backgroundColor, HexColor.components(backgroundColor) != nil { rt.backgroundColor = backgroundColor }
+            if let toolbarColor, HexColor.components(toolbarColor) != nil {
+                rt.themeColor = toolbarColor
+                rt.toolbarReadLoad = browser.navigationStarts
+                store.setThemeColor(tabID, toolbarColor)
+            }
+            if !browser.showsPageLoading {
+                rt.finishedNavigation = browser.navigationStarts
+                rt.toolbarSamplePending = true
+            }
         }
         rt.videoDocumentReady = browser.isCreated
         log(tabID, "takes over \(origin) page")
