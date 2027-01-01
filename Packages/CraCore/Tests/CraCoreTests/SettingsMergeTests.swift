@@ -52,7 +52,7 @@ struct SettingsMergeTests {
         let remote = AppSettings()
         let full = try JSONEncoder().encode(remote)
         #expect(SettingsMerge.copySnapshot(local: local, remote: remote, remoteData: full) == remote)
-        let data = Data(#"{"sidebarSide":"left","warnBeforeQuitting":false}"#.utf8)
+        let data = Data(#"{"sidebarSide":"left","warnBeforeQuitting":false,"warnBeforeQuittingDefaultMigrated":true}"#.utf8)
         let older = try JSONDecoder().decode(AppSettings.self, from: data)
         let result = SettingsMerge.copySnapshot(local: local, remote: older, remoteData: data)
         #expect(result.sidebarSide == .left)
