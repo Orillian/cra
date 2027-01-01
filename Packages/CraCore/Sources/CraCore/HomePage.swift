@@ -118,7 +118,10 @@ public struct HomePageChoices: Codable, Equatable, Sendable {
     /// the row is full (`canAdd`): a ninth would be saved and never shown.
     public mutating func add(_ site: FrequentSites.Site) {
         guard canAdd(site) else { return }
-        pinnedSites = pinnedSites.filter { $0.host != site.host } + [site]
+        var row = HomeSpaceSites(pinned: pinnedSites, order: siteOrder)
+        row.add(site)
+        pinnedSites = row.pinned
+        siteOrder = row.order
         sites = true
     }
 
