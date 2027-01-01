@@ -4,3 +4,4 @@
 #652   Packages/CraCore/Tests/CraCoreTests/ClearDownloadsTests.swift::whatStillRunsStays  1e24a574fbc4
 #652   Tests/DialogTests.swift::checkDownloadsClearing  103e39e3f993
 #652   Tests/Scenarios/clear-downloads.scenario  b7434be27f5a
+#652   Tests/TidyDownloadsServiceTests.swift::clearDownloads  3cdb89fdc115
