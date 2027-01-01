@@ -3,6 +3,16 @@ import Testing
 
 /// ⌥⌘V opens the clipboard as a new tab, or pastes while you type (#610).
 struct PasteAndGoTests {
+    @Test(.bug("https://github.com/crabrowser/cra/issues/3287"))
+    func pastingAPathKeepsTheSpaceBeforeAM() {
+        let path = "/tmp/Screenshot 2027-01-01 at 10.08.33\u{202F}AM.png"
+        #expect(PasteAndGo.outcome(typing: false, clipboard: " \(path)\n") == .open(path))
+        #expect(PasteAndGo.line("https://example.org/A\u{A0}B") == "https://example.org/A\u{A0}B")
+        #expect(PasteAndGo.line("best\u{A0}pizza") == "best pizza")
+        #expect(PasteAndGo.line("/tmp/A\u{202F}\nB") == "/tmp/A B")
+        #expect(PasteAndGo.line("/tmp/A\tB") == "/tmp/A B")
+    }
+
     @Test(arguments: ["/tmp/A  B.pdf", "file:///tmp/A  B.pdf", "https://example.org/a  b?q=c  d"])
     func keepsSpacesInAnAddress(_ address: String) {
         let clipboard = "  \(address)\r\n"
