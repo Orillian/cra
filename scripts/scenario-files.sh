@@ -79,9 +79,11 @@ stage_manager_reason() {
 # A scenario that "requires keyboard <why>" opens a panel macOS gives the keyboard to while another app is in front: what
 # a person types there meanwhile lands in the test copy (1 Jan 2027: a Return in VS Code pressed Save in
 # capture-menu-stays, which put its picture in their Documents folder). Says why unless the run may have the keyboard: one
-# that takes the screen (CRA_SCENARIO_SCREEN=1, as in CI) or a release's web features (CRA_SCENARIO_KEYBOARD=1).
+# that takes the screen (CRA_SCENARIO_SCREEN=1, as in the Nightly), a release's web features (CRA_SCENARIO_KEYBOARD=1) or
+# any on GitHub's Macs (GITHUB_ACTIONS), where nobody types: a pull request's "Changed scenarios" sets neither of those, and
+# a skip there reads as passed.
 keyboard_reason() {
-  [ "${CRA_SCENARIO_SCREEN:-}" = "1" ] || [ "${CRA_SCENARIO_KEYBOARD:-}" = "1" ] && return 1
+  [ "${CRA_SCENARIO_SCREEN:-}" = "1" ] || [ "${CRA_SCENARIO_KEYBOARD:-}" = "1" ] || [ "${GITHUB_ACTIONS:-}" = "true" ] && return 1
   grep -q '^requires keyboard ' "$1" || return 1
   sed -n 's/^requires keyboard  *//p' "$1" | head -1
 }

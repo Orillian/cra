@@ -228,7 +228,7 @@
 #   requires screen            takes over the screen (CRA_SCENARIO_SCREEN=1); cra://debug?activate=1 there also brings the
 #                               copy forward from outside (scripts/front-app/front.m), which Cra can't do over the app in use
 #   requires keyboard <why>    takes the keyboard from the app in front, so it runs only with CRA_SCENARIO_SCREEN=1 or
-#                               CRA_SCENARIO_KEYBOARD=1 (web-features sets that): keyboard_reason
+#                               CRA_SCENARIO_KEYBOARD=1 (web-features sets that), and always on GitHub's Macs: keyboard_reason
 #   requires real-mac <why>    can't pass on GitHub's virtual Mac (its GPU, display or timing): skipped where
 #                               CRA_SCENARIO_VM=1 (the Nightly), run on a Mac
 #   requires layer-backdrop <why>  reads what only the CABackdropLayer path draws: skipped with CRA_FLAGS=backdrop=material
