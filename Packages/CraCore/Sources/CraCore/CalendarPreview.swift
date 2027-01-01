@@ -310,8 +310,11 @@ public enum CalendarPreview {
         return rest.isEmpty ? (nil, title) : (String(first), rest)
     }
 
-    /// Identifies an event for dismissal (title and start).
-    public static func key(_ e: Event) -> String { "\(e.title)|\(e.start.timeIntervalSince1970)" }
+    /// Two calls can share a title and start. Keep the start to distinguish repeats of the same call (#3290).
+    public static func key(_ e: Event) -> String {
+        let event = e.link.flatMap { $0.isEmpty ? nil : $0 } ?? e.meetingURL ?? e.title
+        return "\(event)|\(e.start.timeIntervalSince1970)"
+    }
 
     /// "9:10 – 9:30" on the Mac's own 12- or 24-hour clock.
     public static func timeRange(_ e: Event, locale: Locale = L10n.dateLocale()) -> String {
