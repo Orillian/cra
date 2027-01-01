@@ -321,10 +321,26 @@ extension MainWindowController {
                                             overPage: !commandBarOnHome && !commandBar.compact)
     }
 
+    /// Whether a mouse-down landed on this window's "+ New Tab" row while ⌘L's bar is open. The press must not close
+    /// the bar first: the release switches it in place, as Arc's does, with no blank frame in between (#3240). A click
+    /// that only brings Cra forward still closes the bar, as any click outside it does.
+    func pressSwitchesURLBar(_ event: NSEvent?) -> Bool {
+        guard let event, event.type == .leftMouseDown, let clicked = event.window,
+              NSApp.isActive, commandBar.isOpen, commandBar.mode == .editURL,
+              clicked === window || clicked === floatingSidebar?.panelWindow else { return false }
+        var view = clicked.contentView?.superview?.hitTest(event.locationInWindow)
+        while let current = view {
+            if current is NewTabRowView { return true }
+            view = current.superview
+        }
+        return false
+    }
+
     /// The bar's panel lost the keys, or a click went past it: a click in Cra closes the bar, another
     /// app coming to the front doesn't (CommandBarClosing).
-    func commandBarLostTheKeys() {
-        let event = NSApp.currentEvent
+    func commandBarLostTheKeys(_ press: NSEvent? = nil) {
+        let event = press ?? NSApp.currentEvent
+        if pressSwitchesURLBar(event) { return }
         let clickAt = event?.type == .leftMouseDown ? event?.timestamp : nil
         commandPanel.keysWent(owns: { [weak self] w in
             guard let self else { return false }
@@ -339,7 +355,7 @@ extension MainWindowController {
             self.commandBarClosingClick.panelClosed(byMouseDownAt: clickAt, newTabBar: self.newTabClosesCommandBar)
             self.commandBarLostKeysTo = holder
             self.commandBar.close()
-        })
+        }, event: event)
     }
 
     private func focusAfterCommandBar() {
