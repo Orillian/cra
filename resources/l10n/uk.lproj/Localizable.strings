@@ -3683,3 +3683,18 @@
 "%@ is using Cra" = "%@ використовує Cra";
 "%@ is ending a replay on %@" = "%@ завершує відтворення записаних запитів на %@";
 "%@ is ending a replay" = "%@ завершує відтворення записаних запитів";
+
+"Send this Folder to anyone, on any browser." = "Надішліть цю папку будь-кому: вона відкриється в будь-якому браузері.";
+"Send this Group to anyone, on any browser." = "Надішліть цю групу будь-кому: вона відкриється в будь-якому браузері.";
+"Send this Split View to anyone, on any browser." = "Надішліть цей розділений екран будь-кому: він відкриється в будь-якому браузері.";
+"Send this Easel to anyone, on any browser." = "Надішліть це полотно будь-кому: воно відкриється в будь-якому браузері.";
+"Anyone with this link can view your Folder. Viewers won’t receive future updates and this permalink cannot be deleted." = "Кожен, хто має це посилання, зможе переглянути вашу папку. Подальших змін глядачі не побачать, а видалити це постійне посилання неможливо.";
+"Anyone with this link can view your Group. Viewers won’t receive future updates and this permalink cannot be deleted." = "Кожен, хто має це посилання, зможе переглянути вашу групу. Подальших змін глядачі не побачать, а видалити це постійне посилання неможливо.";
+"Anyone with this link can view your Split View. Viewers won’t receive future updates and this permalink cannot be deleted." = "Кожен, хто має це посилання, зможе переглянути ваш розділений екран. Подальших змін глядачі не побачать, а видалити це постійне посилання неможливо.";
+"Anyone with this link can view your Easel. Viewers won’t receive future updates and this permalink cannot be deleted." = "Кожен, хто має це посилання, зможе переглянути ваше полотно. Подальших змін глядачі не побачать, а видалити це постійне посилання неможливо.";
+"Copy Link to Folder" = "Скопіювати посилання на папку";
+"Copy Link to Group" = "Скопіювати посилання на групу";
+"Copy Link to Split View" = "Скопіювати посилання на розділений екран";
+"Copy Link to Easel" = "Скопіювати посилання на полотно";
+"Copied Group URL" = "URL-адресу групи скопійовано";
+"Clicking one opens its saved page in a new tab. The pin stays unchanged." = "Клацання закріпленої вкладки відкриває її збережену сторінку в новій вкладці. Закріплена вкладка не змінюється.";
