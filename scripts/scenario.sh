@@ -84,6 +84,8 @@
 #   home                        a throwaway home folder (every run downloads into its Downloads, with or without it)
 #   put-file <file> <path>      copied to that path in the data folder at this point of the run, dated now, as someone
 #                               saving it while Cra runs (#2886)
+#   hold-file <path>            whoever reads that file in the data folder from here on waits (it becomes a pipe), as on a disk
+#                               that takes its time, until `release-file <path>`, which lets them read it as an empty one
 #   data-symlink                Cra's data folder given as a symbolic link to it (a folder moved to another disk, #906)
 #   crash-report <file>         copied into the throwaway home's Library/Logs/DiagnosticReports
 #                               before launch, as macOS leaves one (needs home)
@@ -1035,6 +1037,12 @@ while IFS= read -r raw || [ -n "$raw" ]; do
     reject-log)
       shift; re="$*"
       ! grep -Eq "$re" "$DATA"/cra*.log "$OUT/stdout.log" "$OUT/ws.log" "$OUT/server.log" "$OUT/tool.log" 2>/dev/null || problem "a log line matching: $re" ;;
+    hold-file) shift; mkdir -p "$(dirname "$DATA/$*")" && rm -f "$DATA/$*" && mkfifo "$DATA/$*" || problem "could not hold $*" ;;
+    # Opening the pipe to write waits for a reader, so a file nobody read is a failed step, not a hang.
+    release-file)
+      shift
+      perl -e '$SIG{ALRM} = sub { exit 1 }; alarm 10; open(my $f, ">", $ARGV[0]) or exit 1; close $f' "$DATA/$*" || problem "nobody was reading $*"
+      if [ -p "$DATA/$*" ]; then rm -f "$DATA/$*"; fi ;;
     put-file) mkdir -p "$(dirname "$DATA/$3")" && cp "$(expand "$2")" "$DATA/$3" || problem "could not write $3" ;;
     expect-file)
       file="$2"; shift 2; re="$*"; found=""
