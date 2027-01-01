@@ -414,7 +414,7 @@ extension SettingsSyncService {
     }
 
     private var preferencesUnavailable: String {
-        L10n.tr("Wait for a complete synced bundle, then try again.")
+        L10n.tr("Wait until sync is done, then try again.")
     }
 
     func setAutomaticPreferenceSync(_ on: Bool) -> String? {
@@ -436,23 +436,25 @@ extension SettingsSyncService {
         return nil
     }
 
-    /// A one-time copy in manual mode. Does not publish preferences or resume automatic sync.
-    func syncPreferencesNow() -> String? {
-        guard !automaticallySyncsPreferences, let bundle = sharedPreferences(),
-              let data = bundle.settingsData else { return preferencesUnavailable }
-        state.pausedPreferences = data
-        stateFile.saveNow(state)
-        store.settings = store.settings.applyingSynced(
-            SettingsMerge.copySnapshot(local: store.settings, remote: bundle.settings, remoteData: data))
-        return nil
-    }
-
     /// Remember the bytes of a complete bundle even if its sidebar has no changes for this Mac. A local
     /// settings edit never goes into this snapshot; an older Cra's or a newer unknown field passes through intact.
     private func rememberSharedPreferences(_ bundle: Bundle) {
         guard !automaticallySyncsPreferences, let data = bundle.settingsData, state.pausedPreferences != data else { return }
         state.pausedPreferences = data
         stateFile.saveNow(state)
+    }
+
+    /// The shared settings of a folder being repaired by a Mac that keeps its own (#3310): the ones there when they read,
+    /// else the last shared ones go back. Never this Mac's own, and with every Mac keeping its own no other would do it.
+    private func settleSharedPreferences(in folder: URL) throws {
+        guard let remembered = state.pausedPreferences, let url = Self.bundleURL(SettingsSync.settingsName, in: folder, unlink: true) else { return }
+        if !isArriving(url), let there = Self.coordinatedRead(url), (try? Self.decoder.decode(AppSettings.self, from: there)) != nil {
+            guard there != remembered else { return }
+            state.pausedPreferences = there
+            stateFile.saveNow(state)
+        } else {
+            try Self.coordinatedWrite(remembered, to: SettingsSync.settingsName, in: folder)
+        }
     }
 
     /// This Mac wrote or applied a bundle since sync was turned on: the question about the first
@@ -623,7 +625,7 @@ extension SettingsSyncService {
             startWatching()
             return .failed(Self.newerCraError)
         case .bundle, .none:
-            writeBundle()
+            writeBundle(repairing: true)
             startWatching()
             return error.map { .failed($0) } ?? .synced
         }
@@ -753,7 +755,7 @@ extension SettingsSyncService {
     private func lookNow(_ folder: URL) {
         let afterFolderChange = !lookWritesHere
         lookWritesHere = false
-        var gone = false
+        var gone = false, repairing = false
         var ownBundle = false
         let found = look(at: folder)
         switch found {
@@ -781,6 +783,7 @@ extension SettingsSyncService {
             mixWait.reset()
             awaitingDownload = false
             gone = true
+            repairing = true
         case .newer:
             // Nothing applied, nothing written: the newer Cra reads this one's format, not the reverse.
             awaitingDownload = false
@@ -816,9 +819,10 @@ extension SettingsSyncService {
         case .none:
             // No bundle at all (the Cra folder was deleted, or emptied): this Mac's goes back.
             gone = true
+            repairing = true
             awaitingDownload = false
         }
-        if gone { return writeBundle() }
+        if gone { return writeBundle(repairing: repairing) }
         // A look at this Mac's own write writes nothing more: what changed here goes up soon after, or at the next look (#1707).
         guard SettingsSync.writesLocalChanges(afterFolderChange: afterFolderChange, folderHoldsOwnBundle: ownBundle) else { return }
         if localHashes() != state.lastWritten?.files || !localEasels().matches(state.lastWritten?.easels) { writeBundle() }
@@ -1175,10 +1179,12 @@ extension SettingsSyncService {
 
     /// Pictures first, on a picture task when the folder lacks any or holds one damaged; then, on the main thread,
     /// the easel JSONs, the three files and the manifest last.
-    private func writeBundle() {
+    /// `repairing`: the folder holds no whole bundle and none is coming, so this write makes it whole.
+    private func writeBundle(repairing: Bool = false) {
         guard let folder else { return }
         bundleWrites += 1
         do {
+            if repairing { try settleSharedPreferences(in: folder) }
             let made = try localFiles()
             let bundle = made.bundle
             let easels = localEasels()
@@ -1194,7 +1200,7 @@ extension SettingsSyncService {
                 let manifest = folder.appendingPathComponent(SettingsSync.manifestName), found = fileState(manifest).0
                 picturesOffMain(copies) { [weak self] failed in
                     guard let self else { return }
-                    if let failed { notWritten(failed) } else if fileState(manifest).0 != found { poll() } else { writeBundle() }
+                    if let failed { notWritten(failed) } else if fileState(manifest).0 != found { poll() } else { writeBundle(repairing: repairing) }
                 }
                 return
             }
@@ -1257,8 +1263,8 @@ extension SettingsSyncService {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         func checkPreferences() throws {
             guard preservingPreferences else { return }
-            // Never replace settings.json while opted out, not even during recovery. Another Mac may be
-            // writing it now. An absent file can be restored by a Mac that syncs its preferences.
+            // Another Mac may be writing it now: this write waits for that bundle. A folder nobody is writing to
+            // any more is put right first (settleSharedPreferences).
             guard let expected = files[SettingsSync.settingsName],
                   let target = Self.bundleURL(SettingsSync.settingsName, in: folder), !isArriving(target),
                   Self.coordinatedRead(SettingsSync.settingsName, in: folder) == expected else {
@@ -1539,6 +1545,7 @@ extension SettingsSyncService {
         return "folder=\(folderState.map { "\($0)" } ?? "-") awaiting=\(awaitingDownload) mixedFor=\(since) asking=\(pendingChoice?.device ?? "-") "
             + "lastWritten=\(state.lastWritten?.writtenAt.timeIntervalSince1970 ?? 0) error=\(error ?? "-") "
             + "encodes=\(localEncodes) decodes=\(folderDecodes) easelReads=\(easelReads) writes=\(bundleWrites)"
+            + (automaticallySyncsPreferences ? "" : " settings=own")
             + (cloud == nil && zoneSetting() == .standard ? "" : " zone=\(cloudZoneSetting.readout)")
             // Settings ▸ Sync ▸ Sync through CloudKit, wherever it's on or could be.
             + (cloudKitSigned || state.throughCloudKit || cloudKitForced
