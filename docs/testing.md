@@ -178,6 +178,8 @@ which half each window draws (`cra://debug?themeShown=<label>`): an Auto space m
 window content and sidebar both ways, and a Light one must not (#155).
 
 `fullscreen` takes over a Space and runs only with `CRA_SCENARIO_SCREEN=1` (CI does).
+One that opens a panel macOS gives the keyboard to, such as a Little Window or a Save panel, `requires keyboard <why>`: what
+you type in another app would land in the test copy. It runs with the screen ones, or with `CRA_SCENARIO_KEYBOARD=1`.
 So do `pip-window-covered` and `pip-window-minimised`: a background copy reports every window
 visible, so automatic Picture in Picture of a window out of sight only runs on screen. They cover
 the window with `cra://debug?coverWindow=` and play `sound-video.html`, the fixture that makes sound
