@@ -69,14 +69,18 @@ final class TabRuntime {
     var errorPageTitle = ErrorPageTitle()
     /// The toolbar's colour as read off the page (ToolbarSampler), "" until read.
     var themeColor: String = ""
-    /// A page that finished loading behind has its background, but not a corner sample. Use that known colour until
-    /// its first visible paint can be sampled; never save the provisional background as the tab's sampled colour.
+    /// The toolbar's colour as shown: the one read, or for a page that loaded behind, its background until it is on
+    /// screen and read. The background is never saved as the tab's colour.
     var toolbarDisplayColor: String {
         if HexColor.components(themeColor) != nil { return themeColor }
         guard browser.hasCommittedLoad, !browser.showsPageLoading,
-              finishedNavigation == browser.navigationStarts else { return "" }
+              backgroundUntilRead == browser.navigationStarts else { return "" }
         return backgroundColor
     }
+    /// The main-frame navigation that finished out of sight (behind, or in a Little Window that hadn't read it), whose
+    /// background stands in on the toolbar. A page on screen as its load ends is read at once: its background first
+    /// would flash the body's colour under another header (#1704).
+    var backgroundUntilRead: Int?
     /// The page finished a load that hasn't been read for the toolbar yet: it loaded behind,
     /// where it paints nothing, so it is read when it comes on screen (#629).
     var toolbarSamplePending = false
@@ -760,17 +764,17 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
             rt.style = style
             style.applyTheme(to: browser, settings: styleSettings(tabID))
         }
-        // The live page was already visible in its Little Window. Keep its known tint through the move, then
-        // sample the corner at the new viewport size. There may be no new navigation or load-end callback.
-        if browser.hasCommittedLoad {
-            if let backgroundColor, HexColor.components(backgroundColor) != nil { rt.backgroundColor = backgroundColor }
+        // A loaded page may never end a load here. The colour its Little Window read is this page's, and isn't read again
+        // (Arc reads once per load, not on scroll); one it hadn't read is read when the tab shows.
+        if let backgroundColor, HexColor.components(backgroundColor) != nil { rt.backgroundColor = backgroundColor }
+        if browser.hasCommittedLoad, !browser.showsPageLoading {
             if let toolbarColor, HexColor.components(toolbarColor) != nil {
                 rt.themeColor = toolbarColor
                 rt.toolbarReadLoad = browser.navigationStarts
+                rt.readNavigation = browser.navigationStarts
                 store.setThemeColor(tabID, toolbarColor)
-            }
-            if !browser.showsPageLoading {
-                rt.finishedNavigation = browser.navigationStarts
+            } else {
+                rt.backgroundUntilRead = browser.navigationStarts
                 rt.toolbarSamplePending = true
             }
         }
@@ -2162,6 +2166,8 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
         adopted.themeColor = rt.themeColor
         adopted.toolbarReadLoad = rt.toolbarReadLoad
         adopted.backgroundColor = rt.backgroundColor
+        adopted.backgroundUntilRead = rt.backgroundUntilRead
+        adopted.toolbarSamplePending = rt.toolbarSamplePending
         adopted.videoDocumentReady = rt.videoDocumentReady
         adopted.snapshot = rt.snapshot
         adopted.snapshotNavigation = rt.snapshotNavigation
@@ -3106,6 +3112,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
         if !loading, wasShowingLoad || mainLoad || navChanged { scheduleHistorySave(id) }
         let readyToCapture = !loading && browser.hasCommittedLoad
         if readyToCapture { runtimes[id]?.finishedNavigation = browser.navigationStarts }
+        if readyToCapture, mainLoad, !visibleTabIDs.contains(id) { runtimes[id]?.backgroundUntilRead = browser.navigationStarts }
         // Two seconds on, the page (a video player especially) has settled before it is captured. A tab without a preview
         // may leave the screen before then, so it is captured as soon as its content has painted too.
         if readyToCapture, newPage, visibleTabIDs.contains(id), let rt = runtimes[id] {
