@@ -327,9 +327,10 @@ extension MainWindowController {
     /// closes the bar, as any click outside it does.
     func pressKeepsCommandBarOpen(_ event: NSEvent?) -> Bool {
         // A test's posted click doesn't bring Cra forward (PageFirstClickPatch), so it is not the first-click-from-behind
-        // case; real clicks still require Cra to already be active.
+        // case; real clicks still require Cra to already be active. macOS can make Cra active before handing it that
+        // click, so the click's own time is asked too, as the rows do (#1015).
         guard let event, event.type == .leftMouseDown, let clicked = event.window,
-              NSApp.isActive || TestGesture.posted(event), commandBar.isOpen,
+              NSApp.isActive || TestGesture.posted(event), !PageFirstClickPatch.broughtCraForward(event), commandBar.isOpen,
               clicked === window || clicked === floatingSidebar?.panelWindow else { return false }
         var view = clicked.contentView?.superview?.hitTest(event.locationInWindow)
         while let current = view {
