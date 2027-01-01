@@ -2277,8 +2277,10 @@ final class TabRowView: SidebarRowView, ArcTooltipTarget, NSTextFieldDelegate {
     private var overIcon = false
     /// Bumped by each hover-subtitle fade, so a finished fade-out only hides the label it faded.
     private var subtitleFade = 0
+    /// ⌘ is down while the row is hovered: a pinned tab's minus shows as an ✕ that archives it (SidebarClose.tab).
+    private var commandHeld = false
     /// ⌘ is down while `overIcon`: a click separates the page from the pinned tab instead.
-    private var separating = false
+    private var separating: Bool { overIcon && commandHeld }
     private var flagsMonitor: Any?
     /// Arc's regional hover background for a tab that can go back: the icon's square or the body.
     private let regionLayer = CALayer()
@@ -2605,12 +2607,21 @@ final class TabRowView: SidebarRowView, ArcTooltipTarget, NSTextFieldDelegate {
 
     override func hoverChanged() {
         super.hoverChanged()
-        if !isHovered { setOverIcon(false) }
+        if isHovered {
+            watchFlags()
+        } else {
+            setOverIcon(false)
+            stopWatchingFlags()
+        }
         refreshIcon()
         rebuildAccessories()
     }
 
-    override func hoverMoved(to point: NSPoint) { setOverIcon(canReset && iconRegion.contains(point)) }
+    override func hoverMoved(to point: NSPoint) {
+        // A key let go in another app (⌘⇥) sends no flagsChanged here.
+        setCommandHeld(NSEvent.modifierFlags.contains(.command))
+        setOverIcon(canReset && iconRegion.contains(point))
+    }
 
     private var canReset: Bool { model.map { $0.navigatedAway && !$0.editing && !$0.opensInToday } ?? false }
     /// Arc's icon region (TabCellView.BackgroundRegion.icon): the 36 pt square at the fill's left.
@@ -2628,7 +2639,6 @@ final class TabRowView: SidebarRowView, ArcTooltipTarget, NSTextFieldDelegate {
         layoutSubtreeIfNeeded()
         let oldTitle = titleLabel.layer?.position
         overIcon = on
-        if on { watchFlags() } else { stopWatchingFlags() }
         refreshIcon()
         refreshSubtitle()
         rebuildAccessories()
@@ -2682,23 +2692,26 @@ final class TabRowView: SidebarRowView, ArcTooltipTarget, NSTextFieldDelegate {
     }
 
     private func watchFlags() {
-        separating = NSEvent.modifierFlags.contains(.command)
+        commandHeld = NSEvent.modifierFlags.contains(.command)
         guard flagsMonitor == nil else { return }
         flagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
-            if let self, self.overIcon {
-                let cmd = event.modifierFlags.contains(.command)
-                if cmd != self.separating {
-                    self.separating = cmd
-                    self.refreshIcon()
-                    self.refreshSubtitle()
-                }
-            }
+            self?.setCommandHeld(event.modifierFlags.contains(.command))
             return event
         }
     }
 
+    private func setCommandHeld(_ held: Bool) {
+        guard held != commandHeld else { return }
+        commandHeld = held
+        if overIcon {
+            refreshIcon()
+            refreshSubtitle()
+        }
+        rebuildAccessories()
+    }
+
     private func stopWatchingFlags() {
-        separating = false
+        commandHeld = false
         if let m = flagsMonitor { NSEvent.removeMonitor(m) }
         flagsMonitor = nil
     }
@@ -2867,7 +2880,7 @@ final class TabRowView: SidebarRowView, ArcTooltipTarget, NSTextFieldDelegate {
     }()
     private lazy var closeButton: SidebarGlyphButton = {
         let b = SidebarGlyphButton(symbol: "xmark", size: Self.closeSize, iconSize: 13, help: "", colors: colors,
-                                   hoverFade: .tabRowButton) {}
+                                   hoverFade: .tabRowButton) { [weak self] in self?.pressClose() }
         b.setCloseMark(minus: false, help: "")
         b.alignCloseMarkWithFill()
         return b
@@ -2883,6 +2896,30 @@ final class TabRowView: SidebarRowView, ArcTooltipTarget, NSTextFieldDelegate {
         }
     }()
     private var closeKind: SidebarClose.Button?
+    private func closeKind(_ m: TabRowModel, command: Bool) -> SidebarClose.Button {
+        SidebarClose.tab(pinned: m.pinned, current: m.selected, navigatedAway: m.navigatedAway, peeked: m.peeked, command: command)
+    }
+
+    private func pressClose() {
+        guard let m = model, let list else { return }
+        // The keys held through the click, as a split pane's button reads them.
+        let command = (NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags).contains(.command)
+        if closeKind(m, command: command).minus {
+            bounce()
+            list.actions.closeTab(m.id)
+        } else {
+            list.actions.archiveTab(m.id)
+        }
+        list.ui.multiSelection.remove(m.id)
+    }
+
+    /// `cra://debug?rowClosePress=`: where a click on the button lands in the window, nil while the row shows none.
+    var debugClosePoint: NSPoint? {
+        guard closeButton.superview != nil, !closeButton.isHidden else { return nil }
+        layoutSubtreeIfNeeded()
+        return closeButton.convert(NSPoint(x: closeButton.bounds.midX, y: closeButton.bounds.midY), to: nil)
+    }
+
     /// `cra://debug?rowCloses=`: the button at the row's end with the pointer put on the row for the moment of the
     /// readout: `minus "Close and Keep Pinned"`, `xmark "Archive this tab"` (SidebarClose, #139, #1445) or `none`.
     var closeReadout: String {
@@ -2910,7 +2947,6 @@ final class TabRowView: SidebarRowView, ArcTooltipTarget, NSTextFieldDelegate {
 
     private func rebuildAccessories() {
         guard let m = model, list != nil else { return }
-        let id = m.id
         var shown: [NSView] = []
         if m.capturing != showsCaptureDot {
             showsCaptureDot = m.capturing
@@ -2952,20 +2988,11 @@ final class TabRowView: SidebarRowView, ArcTooltipTarget, NSTextFieldDelegate {
         if isHovered && !m.editing && !overIcon {
             // SidebarClose: a minus keeps the tab pinned (it unloads and goes back to its page), an
             // ✕ archives it. Either acts on this row only, picked tabs or not; ⌘W takes them all.
-            let button = SidebarClose.tab(pinned: m.pinned, current: m.selected, navigatedAway: m.navigatedAway, peeked: m.peeked)
+            // With ⌘ held the minus is an ✕ too.
+            let button = closeKind(m, command: commandHeld)
             if button != closeKind {
                 closeKind = button
                 closeButton.setCloseMark(minus: button.minus, help: button.help)
-                closeButton.action = { [weak self] in
-                    guard let self, let list = self.list else { return }
-                    if button.minus {
-                        self.bounce()
-                        list.actions.closeTab(id)
-                    } else {
-                        list.actions.archiveTab(id)
-                    }
-                    list.ui.multiSelection.remove(id)
-                }
             }
             closeButton.colors = colors
             shown.append(closeButton)
