@@ -45,9 +45,24 @@ def late(film):
     return 100 * sum(gap - FRAME for a, b in zip(at[:end], at[1:end + 1]) if (gap := b - a) > FRAME * 1.5) / at[end]
 
 
+# What fp.swift gives of each process, in its order.
+EACH = ("cpuNs", "wakeups", "wroteMB", "energyNj")
+
+
+def spent(a, b, what):
+    """What the processes used between two readings. Process by process: one that ended takes its whole count out of the sum,
+    so a total can go down (Chromium ends its spare page's process half a minute after the start)."""
+    was, now = a["m"]["each"], b["m"]["each"]
+    i = EACH.index(what)
+    return sum(v[i] - (was[pid][i] if pid in was else 0) for pid, v in now.items())
+
+
 def per_second(res, name, what):
-    a, b = res[f"{name}-start"], res[f"{name}-end"]
-    return (b["m"][what] - a["m"][what]) / (b["t"] - a["t"])
+    """Over a quiet stretch (bench.sh's watch): the mean of its slices but the highest. What Cra does again and again stays in;
+    what happened once in the stretch, like Chromium's 36 MB for a component in one round of four, doesn't decide."""
+    readings = [res[k] for k in sorted((k for k in res if k.startswith(f"{name}-")), key=lambda k: int(k.rsplit("-", 1)[1]))]
+    rates = sorted(spent(a, b, what) / (b["t"] - a["t"]) for a, b in zip(readings, readings[1:]))
+    return st.mean(rates[:-1] if len(rates) > 2 else rates)
 
 
 def own_cpu(reading):
@@ -69,17 +84,12 @@ def load(root):
     if os.path.exists(idle):
         res = {r["at"]: r for r in map(json.loads, open(idle))}
 
-        def rate(k):
-            a, b = res[f"{k}-start"], res[f"{k}-end"]
-            dt = b["t"] - a["t"]
-            return 100 * (b["m"]["cpuNs"] - a["m"]["cpuNs"]) / 1e9 / dt, (b["m"]["wakeups"] - a["m"]["wakeups"]) / dt
-
         for k in ["mem1", "mem10", "mem20", "mem20settled", "memback1"]:
             if k in res:
                 out[f"memory {k[3:]} (MB)"] = res[k]["m"]["fpMB"]
-        out["idle CPU 1 tab (%)"], out["idle wakeups 1 tab (/s)"] = rate("idle1")
-        out["idle CPU 20 tabs (%)"], out["idle wakeups 20 tabs (/s)"] = rate("idle20")
         for k, tabs in (("idle1", "1 tab"), ("idle20", "20 tabs")):
+            out[f"idle CPU {tabs} (%)"] = per_second(res, k, "cpuNs") / 1e7
+            out[f"idle wakeups {tabs} (/s)"] = per_second(res, k, "wakeups")
             out[f"idle energy {tabs} (mW)"] = per_second(res, k, "energyNj") / 1e6
             out[f"idle written to disk {tabs} (MB a minute)"] = per_second(res, k, "wroteMB") * 60
     lat = f"{root}/latency"
@@ -135,8 +145,9 @@ def load(root):
         work = [m["ms"] for m in marks if m["kind"] == "work"]
         if work:
             out["page: its own work (ms)"] = work[0]
-        if "video-end" in res:
-            a, b = res["video-start"]["t"] * 1000, res["video-end"]["t"] * 1000
+        if "video-0" in res:
+            during = [r["t"] * 1000 for at, r in res.items() if at.startswith("video-")]
+            a, b = min(during), max(during)
             played = [m for m in marks if m["kind"] == "video" and a <= m["recv"] <= b]
             if len(played) > 2:
                 first, last = played[0], played[-1]

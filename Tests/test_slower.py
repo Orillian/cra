@@ -3,6 +3,7 @@
 import importlib.util
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 
@@ -84,14 +85,50 @@ class ReportTests(unittest.TestCase):
     def test_a_round_of_long_use_and_a_video(self):
         reading = lambda n, mb: json.dumps({"round": n, "at": "round", "all": {"fpMB": mb}})
         self.write("soak/soak.jsonl", "\n".join([reading(4, 300), reading(8, 320), reading(12, 316)]))
-        at = lambda name, t, cpu, energy: json.dumps({"at": name, "t": t, "m": {"cpuNs": cpu, "energyNj": energy}})
-        self.write("pages/result.jsonl", at("video-start", 10, 0, 0) + "\n" + at("video-end", 20, 1e9, 5e9))
+        at = lambda i, cpu, energy: json.dumps({"at": f"video-{i}", "t": 10 + 5 * i, "m": {"each": {"1": [cpu, 0, 0, energy]}}})
+        self.write("pages/result.jsonl", "\n".join(at(i, i * 5e8, i * 2.5e9) for i in range(13)))
         self.write("pages/marks.jsonl", "\n".join([json.dumps({"kind": "work", "ms": 42, "recv": 5000}),
                    *(json.dumps({"kind": "video", "recv": 10000 + i * 1000, "shown": i * 60, "dropped": i * 2}) for i in range(5))]))
         rows = slower.report.load(str(self.root))
         self.assertEqual(rows["long use: memory left behind (MB a round)"], 2)
         self.assertEqual((rows["page: its own work (ms)"], rows["page: video frames shown (/s)"]), (42, 58))
         self.assertEqual((rows["page: video, CPU (%)"], rows["page: video, energy (mW)"]), (10, 500))
+
+
+class QuietStretchTests(unittest.TestCase):
+    """What Cra uses while nothing happens, from the readings bench.sh takes every five seconds."""
+
+    def rate(self, *readings):
+        return slower.report.per_second({f"idle1-{i}": {"t": 5 * i, "m": {"each": each}} for i, each in enumerate(readings)}, "idle1", "energyNj")
+
+    def test_a_process_that_ends_takes_nothing_back(self):
+        # Chromium ends its spare page's process half a minute after the start: the sum went down, to an energy below zero.
+        readings = [{"1": [0, 0, 0, 100 * i], **({"2": [0, 0, 0, 9000]} if i < 3 else {})} for i in range(13)]
+        self.assertEqual(self.rate(*readings), 20)
+
+    def test_a_process_that_starts_counts(self):
+        readings = [{"1": [0, 0, 0, 0], **({"2": [0, 0, 0, 100 * (i - 1)]} if i > 1 else {})} for i in range(4)]
+        self.assertEqual(self.rate(*readings), 10)
+
+    def test_what_happens_once_doesnt_decide_and_what_happens_again_does(self):
+        once = [{"1": [0, 0, 0, 100 * i + (9000 if i > 6 else 0)]} for i in range(13)]
+        self.assertEqual(self.rate(*once), 20)
+        again = [{"1": [0, 0, 0, 100 * i + 9000 * (i // 4)]} for i in range(13)]
+        self.assertGreater(self.rate(*again), 300)
+
+
+class BaselineTests(unittest.TestCase):
+    def test_every_row_the_report_can_give_has_a_baseline(self):
+        """A new measurement without a baseline would never say that a build is slower."""
+        known = json.loads((ROOT / "Tests/Speed/m2-max.json").read_text())["rows"]
+        source = (ROOT / "scripts/perf/report.py").read_text()
+        names = re.findall(r'out\[f?"([^"]+)"\]', source)
+        self.assertGreater(len(names), 20)
+        for name in names:
+            like = re.compile("".join(".+" if part.startswith("{") else re.escape(part) for part in re.split(r"(\{[^}]+\})", name)))
+            self.assertTrue(any(like.fullmatch(row) for row in known), f"{name} has no baseline: measure the release again (docs/speed.md)")
+        for what, often in slower.report.OFTEN.items():
+            self.assertTrue(any(row.startswith(f"500 tabs: {slower.report.DOES[what]}, ") for row in known), what)
 
 
 class BigSidebarTests(unittest.TestCase):

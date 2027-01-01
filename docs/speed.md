@@ -376,8 +376,9 @@ which costs an opaque window nothing. Not in Arc, and off by default.
 Tried and left out, no difference: macOS grouping Chromium's timers (`AlignWakeUps` with `TimerSlackMac`; idle CPU and
 wakeups at 1 and 12 tabs, against a control run with a switch that changes nothing) and compressing page strings
 (`CompressParkableStrings`; memory at 20 settled bench tabs, whose page has few strings, so a heavy page could differ).
-Trap: a process that ends during `bench.sh`'s idle stretch takes its whole CPU time out of the total, so the 1-tab idle
-CPU can come out too low; compare the main process there, or wait until the process count stands still.
+Trap, until 1 Jan 2027: a process that ended during `bench.sh`'s idle stretch took its whole CPU time out of the total, so
+numbers from before then can be too low for idle CPU at one tab. Now a stretch is read every five seconds and compared
+process by process, without its highest slice (a one-off, like a component Chromium fetched).
 
 ### 3. Leave CEF (browser process, ~50 MB at 20 tabs; any Chromium version)
 

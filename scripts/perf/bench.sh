@@ -20,7 +20,7 @@
 #   soak:    soak.sh, 12 rounds of ordinary use: how much memory each leaves behind.
 #
 #   scripts/perf/bench.sh build/Cra.app build/perf/<label>
-#   MODES="idle latency" (default; also procs, launch, actions, feel, pages, soak)  IDLE=<seconds> (default 30)  BENCH_ENV="K=V ..." (passed to Cra)
+#   MODES="idle latency" (default; also procs, launch, actions, feel, pages, soak)  IDLE=<seconds> (default 60)  BENCH_ENV="K=V ..." (passed to Cra)
 #   BENCH_ARGS="--disable-features=X,Y" (Chromium switches on Cra's command line; Cra appends its own)
 #
 # Compare builds with scripts/perf/rounds.sh (interleaved), read with scripts/perf/report.py.
@@ -28,7 +28,7 @@
 # windows no frames, so `caffeinate -d` and a screen that is on. A switch never shown counts as
 # missing in report.py's "switch n": rerun then.
 set -uo pipefail
-APP="$1"; ROOT_OUT="$2"; IDLE="${IDLE:-30}"
+APP="$1"; ROOT_OUT="$2"; IDLE="${IDLE:-60}"
 B="$(cd "$(dirname "$0")" && pwd)"
 TOOLS="$B/../../build/perf"
 mkdir -p "$TOOLS"
@@ -63,12 +63,14 @@ run() {
   python3 -I -c 'import time; print(time.time() - time.clock_gettime(time.CLOCK_UPTIME_RAW))' > "$OUT/clock-offset"
   send() { printf '%s\n' "$1" >> "$CMD"; }
   snap() { echo "{\"at\":\"$1\",\"t\":$(python3 -I -c 'import time;print(time.time())'),\"m\":$("$FP" $PID)}" >> "$OUT/result.jsonl"; }
+  # watch <name> <seconds>: a reading every five seconds, which report.py compares one with the next.
+  watch() { local i; for i in $(seq 0 $(($2 / 5))); do [ "$i" = 0 ] || sleep 5; snap "$1-$i"; done; }
   if [ "$MODE" = idle ]; then
     send "cra://open?url=$PAGE?n=1"; sleep 30; snap mem1
-    snap idle1-start; sleep "$IDLE"; snap idle1-end
+    watch idle1 "$IDLE"
     for i in $(seq 2 10); do send "cra://open?url=$PAGE?n=$i"; sleep 1.5; done; sleep 10; snap mem10
     for i in $(seq 11 20); do send "cra://open?url=$PAGE?n=$i"; sleep 1.5; done; sleep 15; snap mem20
-    snap idle20-start; sleep "$IDLE"; snap idle20-end
+    watch idle20 "$IDLE"
     sleep 150; snap mem20settled; "$B/procs.sh" "$FP" $PID > "$OUT/procs20.txt"
     for i in $(seq 1 19); do send "cra://action/closeTab"; sleep 0.4; done; sleep 30; snap memback1
   elif [ "$MODE" = procs ]; then
@@ -122,7 +124,7 @@ run() {
   elif [ "$MODE" = pages ]; then
     send "cra://open?url=http://127.0.0.1:$PORT/work.html?do=work"; sleep 12
     send "cra://open?url=http://127.0.0.1:$PORT/work.html?do=video"; sleep 8
-    snap video-start; sleep "${VIDEO:-60}"; snap video-end
+    watch video "${VIDEO:-60}"
   else
     send "cra://open?url=$PAGE?n=1"; sleep 5
     for i in $(seq 2 20); do send "cra://open?url=$PAGE?n=$i"; sleep 1.5; done; sleep 5
