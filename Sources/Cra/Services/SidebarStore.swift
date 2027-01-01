@@ -4624,11 +4624,15 @@ extension SidebarStore {
 
     /// Sorts `tabIDs` (the loose tabs the model saw, in prompt order) as the plan says: new groups
     /// under the loose tabs left over, tabs joining groups Today already had. A plan that changes
-    /// nothing still counts as a run, as Arc's did.
-    func applyTidy(_ plan: TidyTabs.Plan, tabIDs: [UUID], in sid: UUID) {
+    /// nothing still counts as a run, as Arc's did. `automatic` (TidyTabs.Automatic): nobody pressed Tidy, so the rows that
+    /// stay keep their places and the button is still offered for them.
+    func applyTidy(_ plan: TidyTabs.Plan, tabIDs: [UUID], in sid: UUID, automatic: Bool = false) {
         guard let space = spaces[sid] else { return }
         let today = space.todayContainerID
-        if plan.newGroups.isEmpty && plan.joins.isEmpty { markTidied(sid, tabIDs: tabIDs); return }
+        if plan.newGroups.isEmpty && plan.joins.isEmpty {
+            if !automatic { markTidied(sid, tabIDs: tabIDs) }
+            return
+        }
         let before = items[today]?.children ?? []
         let looseOrder = Dictionary(uniqueKeysWithValues: looseTodayTabs(sid).enumerated().map { ($0.element.id, $0.offset) })
         func ids(_ indices: [Int]) -> [UUID] {
@@ -4662,14 +4666,14 @@ extension SidebarStore {
             newGroups.append(g.id)
             moved += tabs
         }
-        if var t = items[today] {
+        if !automatic, var t = items[today] {
             let rest = t.children.filter { !newGroups.contains($0) }
             t.children = TidyTabs.order(today: rest, isGroup: { self.items[$0]?.isTabGroup == true }, grouped: [], newGroups: newGroups)
             items[today] = t
         }
         lastTidy = moved.isEmpty ? nil : (sid, before, moved)
         if !moved.isEmpty { lastMadeGroup = nil }
-        markTidied(sid, tabIDs: tabIDs)
+        if !automatic { markTidied(sid, tabIDs: tabIDs) }
         touch()
     }
 

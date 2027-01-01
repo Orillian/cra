@@ -233,7 +233,8 @@ what one look costs (one claim on the file coordinator, about a millisecond) is 
   undo is waiting. No Chromium or windows.
 - `scripts/test-tidy-tabs.sh`: Tidy Tabs' service on the real `SidebarStore` with a scripted
   model: the broom's minimum run, cancellation when the setting goes off or the space goes away,
-  a failed run hiding Tidy like Arc's, undo. `scripts/test-tidy-tabs-model.sh` checks the
+  a failed run hiding Tidy like Arc's, undo, and `AutomaticTidyService` (Tidy new tabs automatically): what starts a
+  run, what it waits for and what it leaves alone. `scripts/test-tidy-tabs-model.sh` checks the
   on-device adapter's context fitting; `--real` also asks the Mac's own model (needs Apple
   Intelligence) and prints its groups.
 - `scripts/test-tidy-titles.sh`: Tidy Tab Titles' service on the real `SidebarStore` with a

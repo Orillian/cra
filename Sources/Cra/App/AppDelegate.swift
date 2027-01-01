@@ -279,6 +279,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         store.onChange.append(groupEmoji)
         groupEmoji()
         store.tabChangedSite = { _ in groupAutoColor(); groupEmoji() }
+        // Max ▸ Tidy new tabs automatically, after every change too; its first look only takes note of the tabs there are
+        // (TidyTabs.Automatic).
+        let automaticTidy = { [unowned self] in
+            AutomaticTidyService.shared.sidebarChanged(store: self.store, onScreen: self.mainWindows.map { self.store.focusedSpaceID(window: $0.windowID) },
+                                                       surroundings: { [unowned self] in self.tidySurroundings() })
+        }
+        store.onChange.append(automaticTidy)
+        automaticTidy()
         // A tip takes the tones of the space its browser window is in (the sidebar may be a
         // floating panel, a child of that window).
         ArcTooltipController.shared.tones = { [unowned self] window in
@@ -2626,6 +2634,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func runtime(for tabID: UUID) -> TabRuntime? {
         for w in mainWindows { if let rt = w.browsers.runtime(for: tabID) { return rt } }
         return nil
+    }
+
+    /// What an automatic tidy may not disturb: the tabs on screen and a sidebar in use.
+    private func tidySurroundings() -> AutomaticTidyService.Surroundings {
+        var around = AutomaticTidyService.Surroundings()
+        for w in mainWindows {
+            around.shown.formUnion(w.browsers.visibleTabIDs)
+            if let id = store.selectedTabID(window: w.windowID) { around.shown.insert(id) }
+        }
+        let still = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .mouseMoved)
+        around.sidebarInUse = TidyTabs.Automatic.sidebarInUse(
+            editing: mainWindows.contains { $0.sidebarUI.renamingID != nil || $0.sidebarUI.draggingID != nil },
+            pointerInside: SpaceListView.hasPointer, pointerStillFor: still)
+        around.loading = { [unowned self] in self.runtime(for: $0)?.browser.isLoading }
+        return around
     }
 
     /// The browser manager that holds a tab's live page, if any window does.

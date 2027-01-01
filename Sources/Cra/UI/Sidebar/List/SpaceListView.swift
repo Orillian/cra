@@ -2827,6 +2827,9 @@ final class SpaceListView: NSView, NSDraggingSource {
     private static var debugCardPoint = NSPoint.zero
 
     static var hasDebugPointer: Bool { debugCardList != nil }
+
+    /// The pointer is on some window's list.
+    static var hasPointer: Bool { all.allObjects.contains { $0.document.isMouseInside && $0.window?.isVisible == true } }
     static func endCardRest() { debugCardList = nil }
 
     fileprivate func refreshHover() {

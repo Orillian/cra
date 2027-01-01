@@ -169,6 +169,15 @@ that tab's place with both; later ones go after the list of the newest tab it op
 reads 1, 1a, 1b, 2, 3 (`LinkTabPlacement.listEnd`). The group goes at one tab like the others, and the tab
 left over doesn't wait for a second link again (`LinkGroupFolder.gather`, `SidebarItem.linkGroupSource`, StoreTests
 `pinnedLinkGroupsGather`, scenario link-group-pinned-command-click). Which tab waits isn't saved, as nothing shows it.
+Max ▸ Tidy new tabs automatically (Cra's own, #3250, Victor 1 Jan 2027), off by default, under Tidy Tabs and only while
+that is on: new loose tabs in Today are sorted into groups without the button, by the same model and from the same six
+tabs, five seconds after they came and once their pages have loaded. Arc only has the button. Loose tabs that were there
+before come along with a new one; on their own they wait for the button. Because nobody asked for the move, a tab on
+screen stays where it is and joins its group once it is left, no group is made for one tab, nothing moves while a row is
+renamed or dragged or the pointer moves in the sidebar, and the groups and loose tabs keep their order. A tab taken out
+of a group, by ⌘Z too, isn't sorted by itself again until Cra restarts. A tab synced from another Mac is sorted there.
+Turn On Max leaves the switch alone (`TidyTabs.Automatic`, `AutomaticTidyService`, scripts/test-tidy-tabs.sh, scenario
+tidy-tabs-automatic).
 Max ▸ Tidy Group Names (Cra's own, Victor 3 Dec 2026), off by default: a link group still called "Group N" gets a name
 from its tabs by the Mac's Apple Intelligence model once two of them have titles, the way Tidy Tabs names a group. The
 name is Cra's, so the folder stays a link group (it still gathers links and goes at one tab); a group someone renamed is a

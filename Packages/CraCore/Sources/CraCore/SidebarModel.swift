@@ -1301,6 +1301,9 @@ public struct AppSettings: Codable, Equatable {
     /// Arc Max's Tidy Tabs (tidyTabsEnabled), done by the Mac's Apple Intelligence model: the Today
     /// divider's Tidy button. On by default; the button only shows while Apple Intelligence is on.
     public var tidyTabs: Bool = true
+    /// Max ▸ "Tidy new tabs automatically", Cra's own, not in Arc or Dia (#3250): with Tidy Tabs on, new Today tabs are
+    /// sorted into groups without the button (`TidyTabs.Automatic`). Off by default: it moves tabs nobody asked to move.
+    public var autoTidyTabs: Bool = false
     /// Arc Max's Tidy Tab Titles (renamePinnedTabsEnabled): a tab you pin gets a shorter name from the
     /// Mac's Apple Intelligence model. Off by default: it renames, where Tidy waits for a click.
     public var tidyTabTitles: Bool = false
@@ -1840,6 +1843,7 @@ extension AppSettings {
         perfRecording = try c.decodeIfPresent(Bool.self, forKey: .perfRecording) ?? Self.perfRecordingDefault
         perfHidesSiteNames = try c.decodeIfPresent(Bool.self, forKey: .perfHidesSiteNames) ?? false
         tidyTabs = try c.decodeIfPresent(Bool.self, forKey: .tidyTabs) ?? true
+        autoTidyTabs = try c.decodeIfPresent(Bool.self, forKey: .autoTidyTabs) ?? false
         tidyTabTitles = try c.decodeIfPresent(Bool.self, forKey: .tidyTabTitles) ?? false
         responsiveTabTitles = try c.decodeIfPresent(Bool.self, forKey: .responsiveTabTitles) ?? false
         tidyDownloads = try c.decodeIfPresent(Bool.self, forKey: .tidyDownloads) ?? false
