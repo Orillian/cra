@@ -206,6 +206,15 @@ struct CalendarPreviewTests {
         #expect(CalendarPreview.key(first) != CalendarPreview.key(second))
     }
 
+    /// Invited on a work and a private account, with a calendar favorite for each: one call, dismissed once.
+    @Test(.bug("https://github.com/crabrowser/cra/issues/3290"))
+    func aCallOnTwoCalendarsIsDismissedOnBoth() {
+        var work = Self.meeting, home = Self.meeting
+        work.link = "https://www.google.com/calendar/event?eid=abc-work"
+        home.link = "https://www.google.com/calendar/event?eid=abc-home"
+        #expect(CalendarPreview.meetingToJoin(in: [home], now: Self.at(9), timing: .onStart, dismissed: [CalendarPreview.key(work)]) == nil)
+    }
+
     @Test func theJoinCommandTakesTheCallOnNowElseTheNextToday() {
         let later = CalendarPreview.Event(title: "Review", start: Self.at(14), end: Self.at(15), meetingURL: "https://zoom.us/j/1")
         let tomorrow = CalendarPreview.Event(title: "Tomorrow", start: Self.at(9).addingTimeInterval(86400), end: Self.at(10).addingTimeInterval(86400), meetingURL: "https://zoom.us/j/2")

@@ -60,7 +60,7 @@
 {"id": "CalendarPreview.key(_:)", "takes": [["e", "CalendarPreview.Event"]], "gives": "String", "cases": [
   {"name": "from the tests 1", "in": {"e":{"allDay":false,"end":"2026-11-08T09:15:00Z","link":null,"meetingURL":"https://meet.google.com/x","start":"2026-11-08T09:00:00Z","title":"Standup"}}, "out": "https://meet.google.com/x|1794128400.0"},
   {"name": "edge 1", "in": {"e":{"allDay":false,"end":"2026-01-15T12:00:00.500Z","link":null,"meetingURL":"https://meet.google.com/x","start":"2026-11-08T09:00:00Z","title":"Standup"}}, "out": "https://meet.google.com/x|1794128400.0"},
-  {"name": "edge 2", "in": {"e":{"allDay":false,"end":"2026-01-15T11:45:46Z","link":"Review","meetingURL":"REVIEW","start":"2026-01-15T11:46:00Z","title":"æøå É 日本語"}}, "out": "Review|1768477560.0"},
+  {"name": "edge 2", "in": {"e":{"allDay":false,"end":"2026-01-15T11:45:46Z","link":"Review","meetingURL":"REVIEW","start":"2026-01-15T11:46:00Z","title":"æøå É 日本語"}}, "out": "REVIEW|1768477560.0"},
   {"name": "edge 3", "in": {"e":{"allDay":false,"end":"2026-11-08T13:00:00Z","link":null,"meetingURL":null,"start":"2026-11-08T12:00:00Z","title":"https://zoom.us/j/2"}}, "out": "https://zoom.us/j/2|1794139200.0"},
   {"name": "from the tests 2", "in": {"e":{"allDay":false,"end":"2026-11-08T02:00:00Z","link":null,"meetingURL":"https://meet.google.com/abc-defg-hij","start":"2026-11-07T22:00:00Z","title":"Launch"}}, "out": "https://meet.google.com/abc-defg-hij|1794088800.0"},
   {"name": "edge 4", "in": {"e":{"allDay":false,"end":"2026-11-09T10:00:00Z","link":null,"meetingURL":"192.168.0.1","start":"2026-11-05T09:00:00Z","title":"Read the meter"}}, "out": "192.168.0.1|1793869200.0"}
