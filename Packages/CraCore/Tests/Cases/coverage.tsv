@@ -560,6 +560,7 @@ ScrollGestureAxis.swift	ScrollGestureAxis.route(phase:momentum:dx:dy:)	ScrollGes
 SecureDNS.swift	SecureDNSProvider.id	SecureDNSProvider has no public initializer
 SelectionTranslation.swift	SelectionTranslation.Answer.note(locale:)	Locale has no written form here
 SelectionTranslation.swift	SelectionTranslation.route(detected:target:)	waits or works in the background
+SettingsMerge.swift	SettingsMerge.copySnapshot(local:remote:remoteData:)	new: not looked at yet
 SettingsTabBarLook.swift	SettingsTabBarLook.readout	SettingsTabBarLook has no public initializer
 SharedExtensions.swift	SharedExtensions.Share.encode(to:)	Encoder has no written form here
 SharedExtensions.swift	SharedExtensions.encode(to:)	Encoder has no written form here
@@ -599,6 +600,7 @@ SpaceColorPresets.swift	SpaceColorPresets.Page.wheel	SpaceColorPresets.Page has 
 SpaceHeaderLook.swift	SpaceHeaderLook.click(clickCount:onName:firstClickToggled:)	reads or writes files
 SpaceThemeVariants.swift	SpaceThemeVariants.applyEditorPreview(_:previousAppearance:appearance:preview:applyAppearance:)	answers nothing
 SplitPaneSwap.swift	SplitSnapTick.offer(snapped:)	SplitSnapTick shows none of what it holds
+SyncState.swift	SyncState.automaticallySyncsPreferences	new: not looked at yet
 TabCustomIcon.swift	TabCustomIcon.followsTheme(key:isOneColor:)	new: not looked at yet
 TabRenameDialog.swift	TabRenameDialog.folderOutcome(_:shown:fallback:)	reads or writes files
 TabRenameDialog.swift	TabRenameDialog.outcome(_:shown:hasOwnName:)	reads or writes files

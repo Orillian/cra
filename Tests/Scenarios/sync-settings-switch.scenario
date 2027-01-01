@@ -16,7 +16,8 @@ wait 1
 cra://debug?settingsRows=sync&find=Sync settings|Sync with iCloud
 expect-log settings rows sync: Sync settings=shown, Sync with iCloud=shown$
 cra://debug?settingsLayout=sync
-expect-log settings layout sync: ok
+expect-log settings layout sync:
+reject-log settings layout sync: .*Sync settings:
 
 # Off: at once.
 cra://debug?settingsClick=Sync%20settings

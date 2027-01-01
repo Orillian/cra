@@ -2919,6 +2919,8 @@ final class TabRowView: SidebarRowView, ArcTooltipTarget, NSTextFieldDelegate {
     /// `cra://debug?rowClosePress=`: where a click on the button lands in the window, nil while the row shows none.
     var debugClosePoint: NSPoint? {
         guard closeButton.superview != nil, !closeButton.isHidden else { return nil }
+        // A scenario's Cra is in the background, where AppKit gives a button its first click only with ⌘ held.
+        closeButton.takesFirstClick = true
         layoutSubtreeIfNeeded()
         return closeButton.convert(NSPoint(x: closeButton.bounds.midX, y: closeButton.bounds.midY), to: nil)
     }

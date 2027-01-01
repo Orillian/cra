@@ -1718,8 +1718,8 @@ final class SpaceListView: NSView, NSDraggingSource {
     /// cra://debug?groupRows=: each item row of the shown list as "<title> d<depth>", top to bottom, a Tidy Tabs header with
     /// " glyph=open|closed|none", the folder glyph its row draws (#1093).
     static func debugGroupRows(ui: SidebarUIState) -> String? {
-        guard let list = all.allObjects.first(where: { $0.ui === ui && $0.window?.isVisible == true && !$0.isHiddenOrHasHiddenAncestor })
-        else { return nil }
+        // The shown space's: the other spaces' lists lie beside it in the same window, in no order.
+        guard let list = shownList(ui: ui), list.window?.isVisible == true, !list.isHiddenOrHasHiddenAncestor else { return nil }
         let rows = list.rows.compactMap { r -> String? in
             guard let id = r.itemID else { return nil }
             let glyph = r.kind == .groupHeader ? " glyph=\((list.views[r.key] as? GroupHeaderRowView)?.debugGlyph ?? "?")" : ""
