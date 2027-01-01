@@ -143,6 +143,12 @@ func windowNumbers(_ pid: pid_t) -> [Int] {
 }
 
 func film(_ pid: pid_t, seconds: Double, to out: String, commands: String, command: String) async throws {
+    // ScreenCaptureKit can leave a call without an answer for ever: one film of 1 January 2027 held its round for five hours.
+    let late = DispatchSource.makeTimerSource(queue: .global())
+    late.schedule(deadline: .now() + seconds + 60)
+    late.setEventHandler { fail("no film: macOS's screen recording gave no answer in \(Int(seconds) + 60) s") }
+    late.resume()
+    defer { late.cancel() }
     let (filter, rect, display, windows) = try await target(pid)
     let c = configuration(rect, on: display)
     c.minimumFrameInterval = CMTime(value: 1, timescale: 120)
@@ -262,10 +268,11 @@ func compareFilms(_ a: Film, _ b: Film) -> String? {
     if min(a.duration, b.duration) < 60 {
         return abs(a.duration - b.duration) > 60 ? "it takes \(Int(b.duration)) ms, took \(Int(a.duration))" : nil
     }
-    // The camera sends a frame for every change, so a leap after a long gap is frames it lost, or an app that hung.
+    // The camera sends a frame for every change, so a leap after a long gap is frames it lost, or an app that hung. Along the
+    // way or beside it: rows that slide over each other end mostly beside.
     for (f, which) in [(a, "the reference"), (b, "this film")] {
-        if let i = f.frames.indices.dropFirst().first(where: { f.frames[$0][0] - f.frames[$0 - 1][0] >= 60 && abs(f.frames[$0][1] - f.frames[$0 - 1][1]) > 0.15 }) {
-            return "\(which) leaps from \(f.frames[i - 1][1]) to \(f.frames[i][1]) of the way in \(Int(f.frames[i][0] - f.frames[i - 1][0])) ms: the Mac was too busy to film, or the app hung"
+        if let i = f.frames.indices.dropFirst().first(where: { f.frames[$0][0] - f.frames[$0 - 1][0] >= 60 && max(abs(f.frames[$0][1] - f.frames[$0 - 1][1]), abs(f.frames[$0][2] - f.frames[$0 - 1][2])) > 0.15 }) {
+            return "\(which) leaps from \(f.frames[i - 1][1]) (\(f.frames[i - 1][2]) beside it) to \(f.frames[i][1]) (\(f.frames[i][2])) of the way in \(Int(f.frames[i][0] - f.frames[i - 1][0])) ms: the Mac was too busy to film, or the app hung"
         }
     }
     // How much slower or faster it is, and what is left of the difference at that pace. Not frame against frame: a busy Mac
@@ -555,6 +562,15 @@ func hover(_ name: String, pid: pid_t) {
 
 let a = CommandLine.arguments
 guard a.count >= 3 else { fail("outside film|look|axtree|named|keys|type|scroll|press|drag|hover|compare-film|add-film …") }
+/// How a film is damaged, if it is: it holds under three quarters of the pictures a recorded one has for the same time. A busy
+/// Mac leaves them out, or gives one twice. What such a film shows of a movement is no proof that it changed, so scenario.sh
+/// (films_with_holes) films it again; a whole film decides the first time.
+func damage(_ new: Film, beside known: [Film]) -> String? {
+    func pictures(_ f: Film) -> Int { f.frames.indices.filter { $0 == 0 || f.frames[$0][1...] != f.frames[$0 - 1][1...] }.count }
+    guard new.duration >= 60, let whole = known.filter({ $0.duration >= 60 }).max(by: { Double(pictures($0)) / $0.duration < Double(pictures($1)) / $1.duration }) else { return nil }
+    let expected = Double(pictures(whole)) / whole.duration * new.duration
+    return Double(pictures(new)) < expected * 0.75 ? "a damaged film: \(pictures(new)) pictures, the recorded one has \(Int(expected.rounded())) in that time" : nil
+}
 func films(_ path: String) -> [Film]? {
     guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else { return nil }
     return (try? JSONDecoder().decode([Film].self, from: data)) ?? (try? JSONDecoder().decode(Film.self, from: data)).map { [$0] }
@@ -575,7 +591,8 @@ if a[1] == "compare-film" || a[1] == "add-film" {
         print(known.count == 1 ? "recorded" : "recorded as well, \(known.count) now: \(differences[0]!)")
         exit(0)
     }
-    fail(differences[0]! + (known.count > 1 ? " (and unlike the other \(known.count - 1) recorded)" : ""), 1)
+    fail(differences[0]! + (known.count > 1 ? " (and unlike the other \(known.count - 1) recorded)" : "")
+         + (damage(new, beside: known).map { " [\($0)]" } ?? ""), 1)
 }
 guard let pid = pid_t(a[2]) else { fail("no process id") }
 if a.count >= 4, a[1] == "named" {

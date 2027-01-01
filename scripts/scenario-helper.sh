@@ -23,3 +23,13 @@ helper() {
   fi
   cp -c "$dir/$name-$key" "$OUT/$name" 2>/dev/null || cp "$dir/$name-$key" "$OUT/$name"
 }
+
+# films_with_holes <problem>...: whether a run failed only because films have a hole: 60 ms and more without a picture while
+# the window moved (outside.swift's "this film leaps"). Such a film can't say how it moved, so scenario.sh runs again.
+films_with_holes() {
+  [ $# -gt 0 ] || return 1
+  local p
+  for p in "$@"; do
+    [[ "$p" == "film "*": this film leaps from "* || "$p" == "film "*" [a damaged film: "*"]" || "$p" == "film "*": nothing read (no film: macOS's "* ]] || return 1
+  done
+}

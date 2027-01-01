@@ -1630,6 +1630,13 @@ count_faults
 sleep 3
 collect_crash_reports "$HOME/Library/Logs/DiagnosticReports" "$STARTED" "$OUT" "${PIDS[@]}"
 
+# A film with pictures missing says nothing sure of the movement, so the scenario runs again, three times at most. The camera's holes fall
+# elsewhere the next time; an app that hangs there does it every time, and fails.
+if [ "${CRA_FILM_TRY:-1}" -lt 3 ] && films_with_holes ${PROBLEMS[@]+"${PROBLEMS[@]}"}; then
+  echo "$NAME: a film with pictures missing, again (run $((${CRA_FILM_TRY:-1} + 1)) of 3)"
+  trap - EXIT; cleanup
+  CRA_FILM_TRY=$((${CRA_FILM_TRY:-1} + 1)) exec "$ROOT/scripts/scenario.sh" "$NAME"
+fi
 result="passed"; [ ${#PROBLEMS[@]} -eq 0 ] || result="FAILED"
 echo "$NAME: $result"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then

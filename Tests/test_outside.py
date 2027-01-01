@@ -146,6 +146,26 @@ class CompareFilm(unittest.TestCase):
     def test_a_hang_is_told(self):
         self.differs(film(300), film(300, keep=lambda i: not 10 < i < 20), "leaps")
 
+    def test_a_hole_at_the_end_is_told_as_one(self):
+        # A real film of the import's folder closing: no picture for its last 92 ms, while the rows were still beside the way.
+        # That read as another movement; it is a film that can't tell.
+        hole = [[0, 0.02, 0.103], [8, 0.089, 1.467], [25, 0.258, 0.908], [42, 0.381, 0.702], [50, 0.362, 1.66], [67, 0.389, 1.698],
+                [75, 0.583, 1.142], [83, 0.666, 0.621], [100, 0.698, 1.396], [108, 0.63, 1.861], [125, 0.766, 1.608],
+                [133, 0.804, 1.422], [158, 0.952, 0.773], [250, 1, 0.011]]
+        for reference in json.loads((ROOT / "Tests/Outside/first-folder-closes.json").read_text()):
+            self.differs(reference, {**reference, "duration": 250, "frames": hole}, "this film leaps from")
+
+    def test_a_damaged_film_says_so_and_a_whole_one_decides(self):
+        # A real film of the import's folder opening on a busy Mac: 11 different pictures where the recorded one has 18.
+        damaged = [[0, 0.021, 0.27], [13, 0.109, 0.936], [25, 0.354, 0.909], [42, 0.441, 0.932], [50, 0.691, 1.706], [75, 0.686, 0.573],
+                   [87, 0.854, 1.268], [96, 0.92, 1.509], [104, 0.92, 1.509], [129, 0.962, 1.363], [146, 0.986, 0.442], [154, 1, 0.02]]
+        reference = json.loads((ROOT / "Tests/Outside/first-folder-opens.json").read_text())[0]
+        self.differs(reference, {**reference, "duration": 154, "frames": damaged}, "[a damaged film: 11 pictures, the recorded one has 18")
+        for wrong in (film(400), film(100), film(200, curve=lambda x: x ** 4)):
+            code, said = self.verdict(film(200), wrong)
+            self.assertEqual(code, 1, said)
+            self.assertNotIn("damaged", said)
+
     def test_slower_or_faster_is_told(self):
         for ms in (150, 200, 300, 600):
             for factor in (0.5, 0.65, 1.5, 2):
