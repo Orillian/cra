@@ -149,6 +149,17 @@ than it opens (650 pt), and its width stays. It keeps that height until Cra quit
 | Advanced | Shared Quotes (arc.net); "Show full URL when Toolbar is enabled", "More Settings…" and "Reset Translated-site Prompts" done (GitHub #373); Export Data done (GitHub #1200): the button at the row's trailing edge, Arc 1.176.1's Markdown of every space and tab (`ArcDataExport`, matched byte for byte against a real Arc export), saved as "Cra Data Export.md" |
 | Icon | Cra has its own icon picker, a departure from Arc's: Arc's Icon tab is one radio list of whole icons, and Cra's composes one from two parts (GitHub #1399). Under a large preview of the icon in use, a row of marks (the C in Segments, Original, Mono or Violet) and a row of backgrounds (Auto, Sand, Silver, Midnight, Blue, Violet, Forest, Amber, Coral) each pick their part, every mark going with every background; Auto, whose tile shows half of each, is Sand while macOS is in Light and Midnight in Dark, and the others keep their background in the Dark icon style too: 32 icons and the four on Auto, each an Icon Composer icon the Dock draws in the system's icon style on macOS 26 and later (`AppIconComposition`, scenario app-icon-composer). The five that shipped before keep their ids, so a saved Midnight, Mono or Violet stays picked. Arc's own set, redrawn around Cra's C, follows as Ready-made with Cra's own scenes Arcade and Landscape (#2511), then the user's own image. The pick shows in the Dock (and the Dock tile plug-in after Cra quits). Unlike Arc's AppIconApplier it never goes on the app itself, so Finder, /Applications and Launchpad keep Cra's own: Finder's custom icon on the bundle breaks the app's signature (GitHub #724; 0.1.54 and 0.1.55 did it as Arc does; AppIconBundle, scenario app-icon-signature) |
 
+Cra's own, not in Arc: while ⌘ is held, the − that a hovered pinned tab's row shows, in a folder or not, is an ✕ that
+archives the tab, as Remove Pin does; let go, it is the − again, and a click without ⌘ keeps the tab pinned as before
+(`SidebarClose.tab`, scenario pinned-row-close-command).
+
+Cra's own, not in Arc (#3255, Victor 1 Jan 2027): while ⌥ is held, the ✕ of a hovered tab that can go beside the open page
+is "Open in Split View", the mirror of Arc's separate button, and a click on it does what ⌥-clicking the row does.
+⌥-clicking a page in a Today split in the background, side by side and with no name of its own, puts the open page on
+that split's left while there is room; any other split is opened as by a plain click. ⌥-clicking a page's name in the
+open split takes it out, as ⌥ on its ✕ does. A tab that can't join keeps its ✕, which closes it
+(`SidebarRowPress.canPrependTab`, scenarios sidebar-option-join and sidebar-option-close).
+
 Cra's own, not in Arc (GitHub #999, after Dia 1.58.1's "⌘-clicking links creates tab groups", Victor 30 Nov 2026):
 Settings ▸ Links ▸ "Group links you ⌘-click", off by default. A link ⌘-clicked (or middle-clicked) in a loose Today tab
 makes an open folder "Group N" in that tab's place with the tab and then the link's in it; further links from a tab in

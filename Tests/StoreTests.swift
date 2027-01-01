@@ -9875,6 +9875,8 @@ enum StoreTests {
         syncKeepsAClosedTabClosed()
         syncKeepsAClosedTabClosedAfterTwoWritesThere()
         syncKeepsASettingChangedBeforeTheOtherMacWrote()
+        syncPreferencesCanStayLocalWhileTabsSync()
+        syncIsRepairedWithEveryMacKeepingItsOwnSettings()
         syncKeepsGlassWhenAnOlderMacOmitsIt()
         syncCarriesOutPinsFromThePhone()
         syncCarriesOutRemovesAndNamesFromThePhone()
@@ -10036,6 +10038,126 @@ enum StoreTests {
         expect(b.settings.autoArchive(profileID: nil) == .never, "Never reaches the second Mac")
         expect(b.settings.warnBeforeQuitting, "which keeps its own change")
         syncA.disable(); syncB.disable()
+    }
+
+    @MainActor
+    private static func syncPreferencesCanStayLocalWhileTabsSync() {
+        let pair = EaselMacs()
+        defer { pair.done() }
+        let preferencesURL = pair.bundle.appendingPathComponent(SettingsSync.settingsName)
+        let manifestURL = pair.bundle.appendingPathComponent(SettingsSync.manifestName)
+        pair.a.settings.sidebarSide = .left
+        pair.a.settings.httpsOnly = false
+        pair.syncAToB()
+        expect(pair.syncB.automaticallySyncsPreferences, "automatic sync remains the default")
+        expect(pair.syncB.setAutomaticPreferenceSync(false) == nil, "the second Mac opts out")
+        pair.b.settings.sidebarSide = .right
+        pair.b.settings.setDownloadLocation(DownloadLocation(folder: "/Volumes/Local"), profileID: nil)
+        let before = try? Data(contentsOf: preferencesURL)
+        let beforeManifest = try? Data(contentsOf: manifestURL)
+        pair.clockB.advance(by: 20); pair.syncB.poll()
+        expect((try? Data(contentsOf: preferencesURL)) == before &&
+               (try? Data(contentsOf: manifestURL)) == beforeManifest, "changing a local preference does not write a bundle")
+
+        let tab = pair.b.createTab(url: "https://example.com/manual-preferences", title: "Manual Preferences")
+        pair.clockB.advance(by: 20); pair.syncB.poll()
+        pair.clockA.advance(by: 60); pair.syncA.poll()
+        expect(pair.a.item(tab.id) != nil, "a tab opened on the opted-out Mac still syncs")
+        expect(pair.a.settings.sidebarSide == .left && (try? Data(contentsOf: preferencesURL)) == before,
+               "a sidebar write preserves the shared preferences exactly")
+
+        pair.a.settings.httpsOnly = true
+        pair.a.settings.warnBeforeQuitting = false
+        let inbound = pair.a.createTab(url: "https://example.com/manual-inbound", title: "Inbound")
+        pair.syncAToB()
+        expect(pair.b.item(inbound.id) != nil, "a tab opened on the other Mac still arrives")
+        expect(pair.b.settings.sidebarSide == .right && !pair.b.settings.httpsOnly,
+               "remote preference changes leave this Mac's local settings alone")
+        // A newer peer may add a preference that this Cra does not yet know. Passing through
+        // the original JSON, rather than decode/re-encode, preserves it.
+        guard var manifest = pair.manifest,
+              let data = try? Data(contentsOf: preferencesURL),
+              var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return expect(false, "the current shared preferences exist")
+        }
+        fields["unknownFuturePreference"] = true
+        guard let future = try? JSONSerialization.data(withJSONObject: fields) else { return expect(false, "encode newer settings") }
+        try? future.write(to: preferencesURL)
+        manifest.files[SettingsSync.settingsName] = SettingsSyncService.hash(future)
+        pair.write(manifest)
+        pair.syncB.poll()
+        let updated = try? Data(contentsOf: preferencesURL)
+        pair.b.updateTab(tab.id, title: "Renamed")
+        pair.clockB.advance(by: 20); pair.syncB.poll()
+        expect((try? Data(contentsOf: preferencesURL)) == updated && updated == future,
+               "a subsequent write preserves the actual shared bytes, including unknown fields")
+
+        try? FileManager.default.removeItem(at: preferencesURL)
+        expect(pair.syncB.setAutomaticPreferenceSync(true) != nil && !pair.syncB.automaticallySyncsPreferences
+               && pair.b.settings.sidebarSide == .right, "with the shared settings missing, the switch stays off and nothing is reset")
+        try? future.write(to: preferencesURL)
+
+        pair.syncB.flushSaves()
+        let relaunched = SettingsSyncService(store: pair.b, clock: pair.clockB, device: "MacBook", deviceID: "macbook", easels: pair.easelsB)
+        expect(!relaunched.automaticallySyncsPreferences, "the preference mode survives restart")
+        expect(relaunched.setAutomaticPreferenceSync(true) == nil && relaunched.automaticallySyncsPreferences,
+               "resuming copies the shared snapshot before automatic sync can publish")
+        expect(pair.b.settings.sidebarSide == .left && pair.b.settings.httpsOnly, "resuming does not publish divergent local choices")
+        expect(pair.b.settings.downloadLocation(profileID: nil).folder == "/Volumes/Local", "resuming keeps what is always this Mac's own")
+        relaunched.disable()
+    }
+
+    /// With every Mac keeping its own settings, a shared folder that is emptied, loses settings.json or holds a broken or
+    /// half-sent one is still put right, so tabs go on syncing (#3310). What goes back is the last shared settings, never
+    /// a Mac's own, and a settings.json that reads stays as it is.
+    @MainActor
+    private static func syncIsRepairedWithEveryMacKeepingItsOwnSettings() {
+        let pair = EaselMacs()
+        defer { pair.done() }
+        let fm = FileManager.default, settingsURL = pair.bundle.appendingPathComponent(SettingsSync.settingsName)
+        pair.a.settings.sidebarSide = .left
+        pair.syncAToB()
+        expect(pair.syncA.setAutomaticPreferenceSync(false) == nil && pair.syncB.setAutomaticPreferenceSync(false) == nil,
+               "both Macs keep their own settings")
+        pair.a.settings.sidebarSide = .right
+        let shared = try? Data(contentsOf: settingsURL)
+
+        /// A tab opened on the second Mac reaches the first: the folder holds a whole bundle again.
+        func tabsSync(_ name: String) {
+            let tab = pair.b.createTab(url: "https://example.com/\(name)", title: name)
+            pair.clockB.advance(by: 10); pair.syncB.poll()
+            pair.clockA.advance(by: 30); pair.syncA.poll()
+            expect(pair.a.item(tab.id) != nil, "tabs sync again after \(name)")
+            expect(pair.a.settings.sidebarSide == .right, "the first Mac's own settings are left alone after \(name)")
+        }
+
+        try? fm.removeItem(at: pair.bundle)
+        try? fm.createDirectory(at: pair.bundle, withIntermediateDirectories: true)
+        pair.clockA.advance(by: 10); pair.syncA.poll()
+        expect(pair.manifest != nil && (try? Data(contentsOf: settingsURL)) == shared,
+               "an emptied folder gets the shared settings back, not this Mac's")
+        tabsSync("emptied")
+
+        for (name, broken) in [("gone", nil), ("cut-off", Data(#"{"sidebarSide":"#.utf8))] as [(String, Data?)] {
+            try? fm.removeItem(at: settingsURL)
+            if let broken { try? broken.write(to: settingsURL) }
+            pair.clockA.advance(by: 10); pair.syncA.poll()
+            expect((try? Data(contentsOf: settingsURL)) == broken, "another Mac may still be writing it: waited for first (\(name))")
+            pair.clockA.advance(by: 601); pair.syncA.poll()
+            expect((try? Data(contentsOf: settingsURL)) == shared, "then the shared settings go back (\(name))")
+            tabsSync(name)
+        }
+
+        // Another Mac's settings.json arrived and its manifest never did: it stands, a field this Cra doesn't know too.
+        guard let shared, var fields = try? JSONSerialization.jsonObject(with: shared) as? [String: Any] else { return expect(false, "the shared settings read") }
+        fields["unknownFuturePreference"] = true
+        guard let newer = try? JSONSerialization.data(withJSONObject: fields) else { return expect(false, "encode newer settings") }
+        try? newer.write(to: settingsURL)
+        pair.clockA.advance(by: 10); pair.syncA.poll()
+        pair.clockA.advance(by: 601); pair.syncA.poll()
+        expect((try? Data(contentsOf: settingsURL)) == newer, "settings another Mac wrote are never written over")
+        tabsSync("half-sent")
+        expect((try? Data(contentsOf: settingsURL)) == newer, "nor by the next write")
     }
 
     // promise: #1723
