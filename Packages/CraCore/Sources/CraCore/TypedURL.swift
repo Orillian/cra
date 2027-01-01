@@ -16,7 +16,7 @@ public enum TypedURL {
     }
 
     /// A dotted-quad IPv4 address (each octet 0...255), with optional port and path, query or fragment.
-    private static func isIPv4(_ t: String) -> Bool {
+    static func isIPv4(_ t: String) -> Bool {
         guard t.range(of: #"^(\d{1,3}\.){3}\d{1,3}(:\d+)?([/?#]\S*)?$"#, options: .regularExpression) != nil else {
             return false
         }
@@ -73,13 +73,18 @@ public enum TypedURL {
     /// search ("https://example.com is down") (#3091). Only a file's address has no host.
     private static func isFullAddressWithSpaces(_ t: String, filePaths: Bool) -> Bool {
         guard t.contains(" "), let scheme = t.range(of: fullAddress, options: .regularExpression) else { return false }
-        if t[scheme].lowercased() == "file://" { return filePaths && t[scheme.upperBound...].hasPrefix("/") }
-        let host = t[scheme.upperBound...].prefix { !"/?#".contains($0) }
+        let rest = t[scheme.upperBound...]
+        switch t[scheme].lowercased() {
+        case "file:/": return filePaths
+        case "file://": return filePaths && (rest.hasPrefix("/") || rest.range(of: "localhost/", options: [.anchored, .caseInsensitive]) != nil)
+        default: break
+        }
+        let host = rest.prefix { !"/?#".contains($0) }
         return !host.isEmpty && !host.contains(" ")
     }
 
-    /// The scheme and slashes a full address starts with.
-    private static let fullAddress = #"^[a-zA-Z][a-zA-Z0-9+.\-]*://"#
+    /// Match the authority form first, so only a local path can use the shorter file:/ form (#3160).
+    private static let fullAddress = #"^(?:[a-zA-Z][a-zA-Z0-9+.\-]*://|(?i:file:/|view-source:https?://))"#
 
     /// The one-word hosts whose address was entered in the command bar in `profile`, from history's typed counts:
     /// `looksLikeURL`'s `typedHosts`. Clearing history forgets them.
@@ -97,6 +102,9 @@ public enum TypedURL {
     /// as "and/or" is, until "go" was entered as an address once; a slash at the end always makes it one ("go/").
     public static func looksLikeURL(_ s: String, filePaths: Bool = true, typedHosts: @autoclosure () -> Set<String> = []) -> Bool {
         let t = s.trimmingCharacters(in: .whitespaces)
+        // A script is searched for, "javascript://…" too: it would run in the page in front, and another app's link can
+        // put it in the command bar.
+        if AppleScriptAddress.runsScript(t) { return false }
         if filePaths && isFilePath(t) { return true }
         if isFullAddressWithSpaces(t, filePaths: filePaths) { return true }
         if t.isEmpty || t.contains(" ") { return false }
@@ -154,7 +162,7 @@ public enum TypedURL {
     /// after "example.com") opens only if it is an address itself; nil means search it (#512).
     public static func navigation(typed: String, rowURL: String?, rowIsForTyped: Bool, typedHosts: @autoclosure () -> Set<String> = []) -> String? {
         // A history row from Arc keeps its arc:// address: it opens the Chromium page too (#1768).
-        if rowIsForTyped { return rowURL.map(ChromePageAddress.typed) ?? fromInput(typed) }
+        if rowIsForTyped { return rowURL.map(ChromePageAddress.typed) ?? (AppleScriptAddress.runsScript(typed) ? nil : fromInput(typed)) }
         return looksLikeURL(typed, typedHosts: typedHosts()) ? fromInput(typed) : nil
     }
 

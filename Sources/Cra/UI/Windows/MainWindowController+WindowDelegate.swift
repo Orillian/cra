@@ -494,6 +494,18 @@ extension MainWindowController {
         raiseOverlayPanels()
     }
 
+    /// While the panels wait, macOS' word that the Space changed: going back to a full-screen window, it says the window is
+    /// key and in sight before the window is on the Space in front, and nothing after, so the panels stayed under the page.
+    func watchSpaceForOverlayRaise() {
+        let center = NSWorkspace.shared.notificationCenter
+        overlayRaiseSpaceObserver.map(center.removeObserver)
+        overlayRaiseSpaceObserver = nil
+        guard overlayRaiseWaits, !isTornDown else { return }
+        overlayRaiseSpaceObserver = center.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.raiseOverlayPanelsIfBack() }
+        }
+    }
+
     /// AeroSpace put a window it had parked off the displays back in its tile (WindowCoverage.Leaving): the video comes
     /// home though the window focused on that workspace may be another app's. So does the video of a window back from
     /// another Space while the video's own window keeps the keyboard (#2394). Looked at again a moment later, in case the
@@ -1207,6 +1219,7 @@ extension MainWindowController {
     /// the sidebar) and it lets go of everything that would keep it alive.
     func tearDown() {
         isTornDown = true
+        overlayRaiseWaits = false
         shell.autoHideToolbar = false
         // The glow's looks and resize observer end with the window.
         agentGlow?.hide(why: "the window closes", tookOver: true)

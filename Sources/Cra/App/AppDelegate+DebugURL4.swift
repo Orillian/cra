@@ -93,6 +93,12 @@ extension AppDelegate {
             CraLog.note("command bar open \(how): \(main.debugCommandBarOpen(fromSidebarAddress: how == "sidebar"))")
             return true
         }
+        // commandBarLines=<label> (#3293): the line inside the open bar's edge, as drawn (CommandBarView.linesReadout).
+        if let label = dict["commandBarLines"] { CraLog.note("command bar lines \(label): \(main.debugCommandBarLines)"); return true }
+        // commandBarLineOverlap=<label> (#3293): how far that line runs on under the black one (CommandBarView.overlapReadout).
+        if let label = dict["commandBarLineOverlap"] { CraLog.note("command bar line overlap \(label): \(main.debugCommandBarLineOverlap)"); return true }
+        // commandBarEdge=<label> (#3254): the open bar's corners and the lines round it (CommandBarView.edgeReadout).
+        if let label = dict["commandBarEdge"] { CraLog.note("command bar edge \(label): \(main.debugCommandBarEdge)"); return true }
         // commandBarShadow=<label> (#1049): the open bar's shadow panel (room round the bar, opacity, blur, drop).
         // &resizeFirst=<w>x<h> (#2747): the window at that size first, the shadow read in the same turn, as each step of a
         // drag of the window's edge draws it.
@@ -703,6 +709,10 @@ extension AppDelegate {
             return true
         }
         if dict["calendarTick"] != nil { NotificationCenter.default.post(name: LiveCalendarClient.changed, object: nil); return true }
+        if let label = dict["tileCountdowns"] {
+            CraLog.note("tile countdowns \(label): \(FavoritesGridView.debugCountdowns(ui: main.sidebarUI))")
+            return true
+        }
         if let button = dict["meetingPress"] { FavoritesGridView.debugPressMeeting(space: store.focusedSpaceID, button); return true }
         if let label = dict["meetingRow"] {
             let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
@@ -1337,14 +1347,15 @@ extension AppDelegate {
             return true
         }
         // holdSwipe=<step>: drive Chromium's two-finger gesture over the front page (#2773). With swipe=<dx>,<steps> it is
-        // that command's own: how many ms the Space swipe is held.
+        // that command's own: how many ms the Space swipe is held. back or forward with &thumb=1: a thumb rests beside
+        // the two fingers for the whole gesture (#3109).
         // swipeBack=<label>[&go=1]: what Chromium's two-finger swipe asks the front page's view
         // before a swipe back starts, and with go=1 what it does at the end (#370).
         if let label = dict["swipeBack"] ?? (dict["swipe"] == nil ? dict["holdSwipe"] : nil) {
             let rt = main.browsers.visibleRuntime
             let root = rt?.hostWindow.flatMap { EmbeddedPages.pageViews(of: $0)?.last ?? $0.contentView } ?? rt?.browser.containerView
             if dict["holdSwipe"] != nil {
-                CraLog.note("held swipe \(label): \(root.map { DebugHistorySwipe.send(label, in: $0) } ?? "no tab")")
+                CraLog.note("held swipe \(label): \(root.map { DebugHistorySwipe.send(label, thumb: dict["thumb"] == "1", in: $0) } ?? "no tab")")
                 return true
             }
             CraLog.note("swipe back \(label): \(root.map { ChromiumHistorySwipe.debugSwipeBack(in: $0, perform: dict["go"] == "1") } ?? "no tab")")

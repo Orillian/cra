@@ -10,7 +10,10 @@ enum DebugHistorySwipe {
     private static var last: NSObject?
     private static var sign: CGFloat = 1
 
-    static func send(_ step: String, in root: NSView) -> String {
+    /// A thumb rests beside the two fingers for the whole gesture (#3109).
+    private static var thumb = false
+
+    static func send(_ step: String, thumb resting: Bool = false, in root: NSView) -> String {
         guard ProcessInfo.processInfo.environment["CRA_TEST_BACKGROUND"] == "1" else { return "test only" }
         if step == "visible" {
             guard let parent = root.window,
@@ -31,6 +34,7 @@ enum DebugHistorySwipe {
             else { return "no swiper" }
             gesture = swiper
             last = swiper
+            thumb = resting
             sign = step == "back" ? 1 : -1
             _ = swiper.perform(#selector(NSResponder.touchesBegan(with:)), with: Sample())
             let wheel = Sample()
@@ -85,6 +89,7 @@ enum DebugHistorySwipe {
         var step: NSEvent.Phase = .changed
         var momentum: NSEvent.Phase = []
         var single = false
+        let thumb = MainActor.assumeIsolated { DebugHistorySwipe.thumb }
         override var type: NSEvent.EventType { .scrollWheel }
         override var phase: NSEvent.Phase { step }
         override var momentumPhase: NSEvent.Phase { momentum }
@@ -94,12 +99,19 @@ enum DebugHistorySwipe {
         override func touches(matching phases: NSTouch.Phase, in view: NSView?) -> Set<NSTouch> {
             let phase: NSTouch.Phase = step == .ended ? .ended : step == .cancelled ? .cancelled : .moved
             guard phases.contains(phase) else { return [] }
-            return Set((single ? [0.45] : [0.45, 0.55]).map { x in
+            var fingers = Set<NSTouch>((single ? [0.45] : [0.45, 0.55]).map { x in
                 let t = Finger()
                 t.point = CGPoint(x: x + dx / 500, y: 0.5 + dy)
                 t.step = phase
                 return t
             })
+            if thumb, phases.contains(.stationary) {
+                let t = Finger()
+                t.point = CGPoint(x: 0.4, y: 0.05)
+                t.step = .stationary
+                fingers.insert(t)
+            }
+            return fingers
         }
     }
 

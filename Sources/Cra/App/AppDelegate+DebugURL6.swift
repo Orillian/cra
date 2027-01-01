@@ -84,10 +84,10 @@ extension AppDelegate {
         }
         // l10nMenus=<label>: the menu bar's titles, two levels down, that aren't in the pseudo-language
         // (CRA_PSEUDO_L10N=1, scenario l10n-pseudo, #240), and how many items do nothing (dead: an item made for an
-        // action id Cra doesn't have). AppKit's own (Services, the window list) are left out.
+        // action id Cra doesn't have). AppKit's own (what's in Services, the window list) are left out.
         if let label = dict["l10nMenus"] {
             // AppKit's own rows, in the Mac's language whatever Cra's is, and the engine's name and number.
-            let notOurs: Set<String> = ["Services", "Writing Tools", "AutoFill", "Start Dictation…", "Emoji & Symbols",
+            let notOurs: Set<String> = ["Writing Tools", "AutoFill", "Start Dictation…", "Emoji & Symbols",
                                         EngineVersion.label(chromium: CraEngineRuntime.chromiumVersion())]
             var titles: [String] = [], dead: [String] = []
             func walk(_ menu: NSMenu, depth: Int) {
@@ -244,8 +244,12 @@ extension AppDelegate {
             return true
         }
         if let id = dict["extensionAction"] { main.runExtensionAction(id); return true }
-        // extensionsMenuPick=<id>: the extension's row in the menu bar's Extensions menu, picked (#2434).
+        // extensionsMenuPick=<id>: the extension's row in the menu bar's Extensions menu, picked (#2434). With `menuTitle=1`
+        // the menu's title is on screen, as it is for a person's pick: 80 pt wide, 400 pt into the first screen's menu bar.
         if let id = dict["extensionsMenuPick"] {
+            ExtensionsMenu.scenarioTitle = dict["menuTitle"] == "1" ? NSScreen.screens.first.map {
+                NSRect(x: $0.frame.minX + 400, y: $0.visibleFrame.maxY, width: 80, height: $0.frame.maxY - $0.visibleFrame.maxY)
+            } : nil
             let menu = NSApp.mainMenu?.items.compactMap(\.submenu).first { $0.delegate is ExtensionsMenu }
             menu.map { $0.delegate?.menuNeedsUpdate?($0) }
             let row = menu?.items.firstIndex { $0.representedObject as? String == id }
@@ -1388,9 +1392,10 @@ extension AppDelegate {
         }
         // dropLink=<url>[&name=<link text>][&before=<text>|&onto=<text>]: a link let go on the focused
         // space's list, below the last row, or on the top or the middle of the row whose tab's URL
-        // holds the text (#419).
+        // holds the text (#419). With reference=1 a file:// address goes as the Finder's file reference (#3247).
         if let url = dict["dropLink"] {
-            main.testDropLink(url, name: dict["name"], row: dict["before"] ?? dict["onto"], onto: dict["onto"] != nil)
+            main.testDropLink(url, name: dict["name"], row: dict["before"] ?? dict["onto"], onto: dict["onto"] != nil,
+                              reference: dict["reference"] == "1")
             return true
         }
         // dropText=<text>: that text let go on the tab list as a page's selection drags it, plain text only (#926).

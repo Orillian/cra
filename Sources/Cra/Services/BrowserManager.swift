@@ -34,6 +34,8 @@ final class TabRuntime {
         didSet { openerGeneration = opener?.pageGeneration }
     }
     private var openerGeneration: Int?
+    /// Chromium handed Cra a link's new page, possibly after navigation started (#3163).
+    var adoptedLink = false
     private var pageGeneration = 0
 
     func liveOpener(in store: SidebarStore, runtime: (UUID) -> TabRuntime?) -> UUID? {
@@ -640,8 +642,16 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
         guard let rt = runtimes[tabID], rt.browser.hostWindow == nil, let host = paneHost?(tabID) else { return false }
         return rt.browser.containerView.superview !== host
     }
-    /// The tab whose page the download being reported came from (set only during that report).
-    private(set) var downloadSourceTab: UUID?
+    private var downloadSource: (tab: UUID?, browser: CraBrowser)?
+    var downloadSourceTab: UUID? { downloadSource?.tab }
+
+    /// A WebKit download can finish after its tab closes, in a window now showing a different profile (#3161).
+    var downloadSourceProfile: String? {
+        guard let source = downloadSource else { return nil }
+        if let tab = source.tab, store.item(tab) != nil { return store.profileDirectoryName(item: tab) }
+        return (source.browser.profilePath as NSString?)?.lastPathComponent ?? "Default"
+    }
+
     /// Whether an address started the download being reported, not a click in a page (#1747); asking ends it, so the
     /// next download from the page that stayed is a click's again.
     func takeDownloadOpenedByAddress() -> Bool {
@@ -649,11 +659,12 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
         rt.addressLoad = false
         return true
     }
-    /// Whether another live Chromium page of `browser`'s profile is open here: a download whose own tab closes is reported
-    /// to it (#3135).
+    /// Chromium needs another Chromium page to receive a closed tab's reports (#3135).
+    /// DownloadHistory keeps a WebKit download alive itself (#3148), so either engine can stay (#3158).
     func hasPage(besides tab: UUID, sharingProfileOf browser: CraBrowser) -> Bool {
         runtimes.contains { id, rt in
-            id != tab && !rt.discarded && rt.browser.isCreated && !rt.browser.isClosed && !(rt.browser is WebKitBrowser)
+            id != tab && !rt.discarded && rt.browser.isCreated && !rt.browser.isClosed
+                && (browser is WebKitBrowser || !(rt.browser is WebKitBrowser))
                 && rt.browser.isIncognito == browser.isIncognito && rt.browser.profilePath == browser.profilePath
         }
     }
@@ -758,6 +769,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
         let browser = PageEngines.makeBrowser(frame: container.bounds, url: nil, delegate: self, incognito: store.isIncognito(item: tabID),
                                               profilePath: store.profilePath(item: tabID), opener: opener)
         let page = register(browser: browser, tabID: tabID)
+        page.adoptedLink = opener != nil && !(browser is WebKitBrowser) && store.item(tabID)?.isEmptyTab == false
         if let opener, let source = self.tabID(of: opener) { page.opener = runtimes[source] }
         if opener != nil, pagesHiddenWithApp || pagesHiddenForDisplaySleep { page.needsPopupHiddenPulse = true }
         return browser
@@ -1115,11 +1127,18 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
     }
 
     // Chromium's RenderFrameImpl batches visible-page state updates for a second. Allow for delivery
-    // of that update, then give the history reads their usual half second. All panes wait in parallel.
+    // of that update, give a page busy with its own script a second more to send it, then give the
+    // history reads their usual half second. All panes wait in parallel.
     private static let historySyncInterval: TimeInterval = 1.1
-    static let quitHistoryTimeout = historySyncInterval + 0.5
+    private static let busyPageTimeout = historySyncInterval + 1
+    static let quitHistoryTimeout = busyPageTimeout + 0.5
     private static let inputAge = evaluateParams(
         "window.__cra?.lastInput == null ? '' : String(performance.now() - window.__cra.lastInput)", userGesture: false)
+
+    /// Answers from a timer of the page's own: Chromium queues a due update only between two of the page's tasks, so a
+    /// plain answer can overtake it. A hidden page's timers run once a second, and its update isn't waited for.
+    private static let stateSentProbe = evaluateParams(
+        "document.hidden ? 1 : new Promise(done => setTimeout(() => done(1), 0))", userGesture: false, awaitPromise: true)
 
     /// Only ask when the last trusted edit happened. Chromium decides which fields belong in history.
     private func afterLastEdit(in browser: CraBrowser, then read: @escaping @MainActor () -> Void) {
@@ -1130,12 +1149,18 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
             read()
         }
         // A late or missing renderer reply must still leave time to read the browser's history.
-        clock.afterEvenInModalLoop(Self.historySyncInterval, readOnce)
+        clock.afterEvenInModalLoop(Self.busyPageTimeout, readOnce)
         browser.evaluate(inIsolatedWorld: PageScript.world, params: Self.inputAge, completion: Self.replyOnMain { [clock] result, _ in
             guard !started else { return }
             guard let ms = Self.stringResult(result).flatMap(Double.init), ms >= 0,
                   ms / 1000 < Self.historySyncInterval else { return readOnce() }
-            clock.afterEvenInModalLoop(Self.historySyncInterval - ms / 1000, readOnce)
+            clock.afterEvenInModalLoop(Self.historySyncInterval - ms / 1000) {
+                // The update is due, but a page whose script holds its main thread sends it late. Its answer to
+                // a question asked now comes after the update (Tests/Scenarios/quit-busy-page-draft.scenario).
+                guard !started else { return }
+                browser.evaluate(inIsolatedWorld: PageScript.world, params: Self.stateSentProbe,
+                                 completion: Self.replyOnMain { _, _ in readOnce() })
+            }
         })
     }
 
@@ -1497,29 +1522,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
             }
             if let limit = policy.limit, asked >= limit { break }
             asked += 1
-            let b = rt.browser
-            let url = b.currentURL
-            let navigationRevision = rt.navigationRevision
-            // Cra's isolated world sees typed text and media; the page's own onbeforeunload is only
-            // visible from the page's world, so that's asked second.
-            b.evaluate(inIsolatedWorld: PageScript.world, params: Self.sleepProbe, completion: Self.replyOnMain { [weak self, weak rt] result, _ in
-                guard let self, let rt, self.stillSleepable(id, rt, url, navigationRevision, cutoff) else { return }
-                let refusal = Self.sleepRefusal(result)
-                guard refusal.isEmpty else { return self.keepAwake(rt, url, refusal, pass) }
-                rt.browser.sendDevToolsMethod("Runtime.evaluate", params: Self.beforeUnloadProbe, completion: Self.replyOnMain { [weak self, weak rt] result, _ in
-                    guard let self, let rt, self.stillSleepable(id, rt, url, navigationRevision, cutoff) else { return }
-                    let refusal = Self.sleepRefusal(result)
-                    guard refusal.isEmpty else { return self.keepAwake(rt, url, refusal, pass) }
-                    // Chromium knows about calls, devices and capture that the page's own
-                    // world can't show; a WebKit page doesn't say.
-                    rt.browser.sendDevToolsMethod("Cra.getFreezingState", params: "{}", completion: Self.replyOnMain { [weak self, weak rt] result, _ in
-                        guard let self, let rt, self.stillSleepable(id, rt, url, navigationRevision, cutoff) else { return }
-                        let refusal = TabSleepPolicy.refusal(freezingReasons: Self.freezingReasons(result))
-                        guard refusal.isEmpty else { return self.keepAwake(rt, url, refusal, pass) }
-                        self.discard(id, rt, url, policy, pass)
-                    })
-                })
-            })
+            ask(id, rt, policy, before: cutoff, pass)
         }
         // A pressure sweep that asks nothing says why (#237); the minute's timer pass, with
         // nothing old enough most of the time, stays quiet.
@@ -1527,6 +1530,59 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
             let why = policy.nothingToClose(sleepPages, visible: onScreenTabIDs, held: held, waiting: waiting, now: now)
             CraLog.note("tab sleep for memory pressure closes nothing: \(why)")
         }
+    }
+
+    /// The loaded tabs out of this window's sight that Unload Other Tabs asks, hidden longest first.
+    func tabsToUnload() -> [UUID] {
+        let now = clock.now
+        return TabSleepPolicy.unloadOthers.candidates(sleepPages, visible: onScreenTabIDs, now: now).filter { id in
+            runtimes[id].map { canSleep($0, before: now) } ?? false
+        }
+    }
+
+    /// Unload Other Tabs (Discussion #1308): these tabs' pages sleep now, a few at a time, each asked what tab sleeping
+    /// asks. One shown or used by an agent meanwhile has a new `hiddenAt`, and stays.
+    func unloadOthers(_ tabs: [UUID]) {
+        unloadOthers(tabs[...], before: clock.now, SleepPass(reason: .unloadOthers, done: sleepPassLogged))
+    }
+
+    private func unloadOthers(_ tabs: ArraySlice<UUID>, before cutoff: Date, _ pass: SleepPass) {
+        for id in tabs.prefix(TabSleepPolicy.unloadOthersBatch) {
+            guard let rt = runtimes[id], canSleep(rt, before: cutoff) else { continue }
+            ask(id, rt, .unloadOthers, before: cutoff, pass)
+        }
+        let rest = tabs.dropFirst(TabSleepPolicy.unloadOthersBatch)
+        guard !rest.isEmpty else { return }
+        _ = clock.after(TabSleepPolicy.unloadOthersInterval) { [weak self] in self?.unloadOthers(rest, before: cutoff, pass) }
+    }
+
+    /// Asks the page whether it is in use, and discards it when it isn't.
+    private func ask(_ id: UUID, _ rt: TabRuntime, _ policy: TabSleepPolicy, before cutoff: Date, _ pass: SleepPass) {
+        // Someone who asks for it can have left an upload a minute ago, so the page is asked what closing it would ask.
+        let asked = policy.reason == .unloadOthers
+        let b = rt.browser
+        let url = b.currentURL
+        let navigationRevision = rt.navigationRevision
+        // Cra's isolated world sees typed text and media; the page's own onbeforeunload is only
+        // visible from the page's world, so that's asked second.
+        b.evaluate(inIsolatedWorld: PageScript.world, params: Self.sleepProbe, completion: Self.replyOnMain { [weak self, weak rt] result, _ in
+            guard let self, let rt, self.stillSleepable(id, rt, url, navigationRevision, cutoff) else { return }
+            let refusal = Self.sleepRefusal(result)
+            guard refusal.isEmpty else { return self.keepAwake(rt, url, refusal, pass) }
+            rt.browser.sendDevToolsMethod("Runtime.evaluate", params: asked ? Self.leaveQuestion : Self.beforeUnloadProbe, completion: Self.replyOnMain { [weak self, weak rt] result, _ in
+                guard let self, let rt, self.stillSleepable(id, rt, url, navigationRevision, cutoff) else { return }
+                let refusal = Self.sleepRefusal(result)
+                guard refusal.isEmpty else { return self.keepAwake(rt, url, refusal, pass) }
+                // Chromium knows about calls, devices and capture that the page's own
+                // world can't show; a WebKit page doesn't say.
+                rt.browser.sendDevToolsMethod("Cra.getFreezingState", params: "{}", completion: Self.replyOnMain { [weak self, weak rt] result, _ in
+                    guard let self, let rt, self.stillSleepable(id, rt, url, navigationRevision, cutoff) else { return }
+                    let refusal = policy.refusal(freezingReasons: Self.freezingReasons(result))
+                    guard refusal.isEmpty else { return self.keepAwake(rt, url, refusal, pass) }
+                    self.discard(id, rt, url, policy, pass)
+                })
+            })
+        })
     }
 
     /// One pass's closed pages, logged as one line once the last of its pages has answered and
@@ -1768,6 +1824,9 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
     /// framework adds with addEventListener don't count: nearly every app registers one, and the
     /// user never sees most of them fire.
     private static let beforeUnloadProbe = evaluateParams("typeof window.onbeforeunload === 'function' ? 'beforeunload' : ''", userGesture: false)
+
+    /// In the page's world: whether closing it would ask "Leave site?", for unsaved work or a transfer of its own.
+    private static let leaveQuestion = evaluateParams(UpdateRestartHold.question, userGesture: false)
 
     /// The probe's answer; anything but a clean "" (an exception, no reply) refuses.
     private static func sleepRefusal(_ result: String?) -> String {
@@ -2390,6 +2449,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
             }
         } else if active {
             // The floating window's hover controls act on this tab.
+            let videoURL = browser.currentURL
             PictureInPictureChrome.shared.actions = PictureInPictureActions(
                 backToTab: { [weak self] in self?.bringToFront(id) },
                 togglePlayback: { [weak browser] in browser?.togglePictureInPicturePlayback() },
@@ -2400,6 +2460,19 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
                     guard let self else { return }
                     self.runtimes[id].map { $0.pictureInPictureMinimizedAt = $0.browser.currentURL }
                     self.minimizePictureInPicture(id)
+                },
+                disableAutoPiP: AppSettings.siteKey(for: videoURL).flatMap { site in
+                    guard !site.isEmpty else { return nil }
+                    return { [weak self, weak browser] todayOnly in
+                        guard let self, let browser, browser.isInPictureInPicture,
+                              AppSettings.siteKey(for: browser.currentURL) == site else { return }
+                        if todayOnly {
+                            self.store.settings.pauseAutoPictureInPictureToday(url: videoURL)
+                        } else {
+                            self.store.settings.setAutoPictureInPicture(false, site: site)
+                        }
+                        self.minimizePictureInPicture(id)
+                    }
                 },
                 captions: { [weak browser] last, answer in
                     // Left waiting in the page until the video's subtitles differ from `last` (PictureInPictureCaptions).
@@ -2759,7 +2832,8 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
             clock.after(SidebarPlayerCards.pictureInPictureWait) { [weak self] in self?.awaitPictureInPicture(id, false) }
         }
         func evaluate(_ request: Bool, then: @escaping (String?) -> Void) {
-            let script = PictureInPictureRequest.script(engine: webKit ? .webKit : .chromium, automatic: automatic, request: request)
+            let script = PictureInPictureRequest.script(engine: webKit ? .webKit : .chromium, automatic: automatic, request: request,
+                                                        host: URL(string: browser.currentURL)?.host)
             let params: [String: Any] = ["expression": script, "returnByValue": true, "awaitPromise": true, "userGesture": request]
             let json = String(data: try! JSONSerialization.data(withJSONObject: params), encoding: .utf8)!
             browser.sendDevToolsMethod("Runtime.evaluate", params: json) { result, _ in
@@ -2923,8 +2997,8 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
         String(data: try! JSONSerialization.data(withJSONObject: object), encoding: .utf8)!
     }
 
-    private static func evaluateParams(_ js: String, userGesture: Bool) -> String {
-        let params: [String: Any] = ["expression": js, "returnByValue": true, "userGesture": userGesture]
+    private static func evaluateParams(_ js: String, userGesture: Bool, awaitPromise: Bool = false) -> String {
+        let params: [String: Any] = ["expression": js, "returnByValue": true, "userGesture": userGesture, "awaitPromise": awaitPromise]
         return String(data: try! JSONSerialization.data(withJSONObject: params), encoding: .utf8)!
     }
 
@@ -3503,7 +3577,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
     }
 
     /// The tabs whose pages are on screen: this window's shown tabs, and pages full screen in a Space of their own.
-    private var onScreenTabIDs: [UUID] { visibleTabIDs + videoSpaces.tabs.filter { !visibleTabIDs.contains($0) }.sorted { $0.uuidString < $1.uuidString } }
+    var onScreenTabIDs: [UUID] { visibleTabIDs + videoSpaces.tabs.filter { !visibleTabIDs.contains($0) }.sorted { $0.uuidString < $1.uuidString } }
 
     /// The page left its full screen: its Space's window closes, or this window comes back from the page's full screen.
     private func pageLeftFullscreen(_ id: UUID, pageStays: Bool) {
@@ -4456,9 +4530,10 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
 
     func browser(_ browser: CraBrowser, didUpdateDownload download: CraDownloadInfo) {
         // The delegate reads it during the call: Tidy Downloads names the file from that tab.
-        downloadSourceTab = tabID(of: browser)
+        let previous = downloadSource
+        downloadSource = (tabID(of: browser), browser)
+        defer { downloadSource = previous }
         delegate?.browserManager(download: download)
-        downloadSourceTab = nil
     }
 
     /// A page asks for the camera, microphone, notifications… Chrome asks in the tab that wants

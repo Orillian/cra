@@ -27,6 +27,17 @@ import Testing
         #expect(!exceptions.allows("other.example", certificate: first))
     }
 
+    /// From #3143: the host shows another certificate, on another connection, before the warning is up.
+    @Test func goingOnTrustsTheFailedConnectionsCertificateNotTheLastSeen() {
+        var exceptions = MobileCertificateExceptions()
+        exceptions.note(certificate: first, host: "router.example")
+        exceptions.note(certificate: second, host: "router.example")
+        exceptions.allow("router.example", certificate: exceptions.warnedAbout("Router.example", failed: first))
+        #expect(exceptions.allows("router.example", certificate: first))
+        #expect(!exceptions.allows("router.example", certificate: second), "no warning was about this one")
+        #expect(exceptions.warnedAbout("router.example", failed: nil) == second, "a failure without one: the last seen, as before")
+    }
+
     @Test func aCertificateThatCannotBeReadIsNotTheOneAllowed() {
         var exceptions = MobileCertificateExceptions()
         exceptions.allow("router.example", certificate: first)

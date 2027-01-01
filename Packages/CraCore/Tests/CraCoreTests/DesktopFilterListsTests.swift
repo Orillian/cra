@@ -44,6 +44,20 @@ struct DesktopFilterListsTests {
         #expect(settings.adAwayEnabled && settings.anudeepEnabled)
     }
 
+    /// Settings from before Strict had its page lists get them once ("strictListsVersion"): one taken out later stays out.
+    @Test func olderStrictSettingsGetThePageListsOnce() throws {
+        var older = AppSettings()
+        older.adBlockingLevel = .strict
+        older.customBlocklists = DesktopFilterList.strictAddresses
+        older.strictListsVersion = 0
+        var loaded = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(older))
+        #expect(loaded.strictListsVersion == 1)
+        #expect(loaded.customBlocklists == DesktopFilterList.strictAddresses + DesktopFilterList.strictPageAddresses)
+        loaded.customBlocklists.removeLast()
+        let again = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(loaded))
+        #expect(again.customBlocklists == loaded.customBlocklists)
+    }
+
     @Test func oneOfStrictsListsAloneIsStillStandard() throws {
         var settings = try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8))
         settings.setFilterList(DesktopFilterList.strictAddresses[0], enabled: true)

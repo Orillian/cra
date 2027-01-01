@@ -26,6 +26,26 @@ public struct HeldHistorySwipe {
         public func hasElapsed(at time: TimeInterval) -> Bool { deadline.map { time >= $0 } ?? false }
     }
 
+    /// The contacts on the trackpad during the swipe. Until the list opens they are Chromium's to judge, and it
+    /// follows any number of them: a thumb resting beside the two fingers keeps its arrow, so it keeps the hold (#3109).
+    public struct Contacts {
+        public enum Step: Equatable, Sendable { case follow, lift, interrupt }
+        public private(set) var count: Int?
+
+        public init() {}
+
+        /// `lifted`: one of them left, which ends the gesture. `landed`: one is new. The open list closes when the
+        /// contacts are no longer those it opened under.
+        public mutating func read(count: Int, lifted: Bool, landed: Bool, cancelled: Bool, listOpen: Bool) -> Step {
+            let more = listOpen && (landed || self.count.map { count > $0 } ?? false)
+            if cancelled || count < 1 || more { return .interrupt }
+            if lifted { return .lift }
+            if listOpen, let was = self.count, count != was { return .interrupt }
+            self.count = count
+            return .follow
+        }
+    }
+
     /// What is left of a gesture once its list has closed: fingers that are still down, and the speed
     /// they lift with. Chromium has let go of the swipe by then and would scroll the page with it
     /// (#3110). The next gesture is the page's own again.

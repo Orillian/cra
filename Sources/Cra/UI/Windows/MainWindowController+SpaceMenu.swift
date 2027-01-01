@@ -357,6 +357,7 @@ final class StyleEditorRevealView: NSView {
         layer.removeAnimation(forKey: "reveal.fade")
         window.alphaValue = alpha
         CATransaction.commit()
+        MotionLog.frames(dismissalDuration)
         let link = displayLink(target: self, selector: #selector(stepDismissal(_:)))
         dismissalLink = link
         link.add(to: .main, forMode: .common)

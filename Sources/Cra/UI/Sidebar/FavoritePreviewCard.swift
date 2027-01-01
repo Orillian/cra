@@ -125,6 +125,13 @@ final class FavoritePreviewCard {
     /// preview does, and keeps it out while the pointer is on the card (#2157).
     func hangs(from host: NSWindow?) -> Bool { host != nil && panel?.parent === host }
 
+    /// The sidebar of `window` is about to slide, to the Library or another space (#3210): its card, up or on its way, goes.
+    /// A floating sidebar's panel is a child of its window.
+    func sidebarWillMove(in window: NSWindow?) {
+        guard let window, let host = panel?.parent ?? tile?.window, host === window || host.parent === window else { return }
+        dismiss(animated: false)
+    }
+
     /// The window it hangs from went away (the floating sidebar went in): the card goes with it, not back with the
     /// next reveal (#2157).
     func hostGoesAway(_ host: NSWindow?) {
@@ -781,7 +788,7 @@ struct CalendarPreviewView: View {
     }
 
     private func nowY(_ hour: CGFloat) -> CGFloat {
-        CGFloat(now.timeIntervalSince(Calendar.current.startOfDay(for: now)) / 3600) * hour
+        CalendarPreview.rows(to: now, day: now) * hour
     }
 
     private func nowLine(width: CGFloat) -> some View {

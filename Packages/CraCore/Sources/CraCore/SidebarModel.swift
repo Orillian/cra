@@ -805,6 +805,10 @@ public struct AppSettings: Codable, Equatable {
     /// Cra's own, not in Arc (GitHub #971, after Dia), off by default: an open folder and its rows sit on a rounded
     /// card, Dia's tab group card (`SidebarFolderCards`).
     public var folderCards: Bool = false
+    /// Settings ▸ Design ▸ Sidebar ▸ Folders ▸ "Cards in Today only", off by default, read only on Open folders on cards
+    /// (discussion #2536): only the groups in Today sit on cards, and pinned folders look and behave as with cards off.
+    /// Read it through `cards(inToday:)`.
+    public var folderCardsTodayOnly: Bool = false
     /// Turning off row colors hides the palette and tints without discarding saved choices.
     public var tabColors: Bool = false
     /// GitHub #2180: manually name Today headers without Tidy Tabs or Apple Intelligence, off by default.
@@ -867,6 +871,7 @@ public struct AppSettings: Codable, Equatable {
     /// The Site Control Center's Automatic Picture-In-Picture switch, per site like Arc's (#326):
     /// a site's own choice, which outlasts a change to `autoPictureInPicture`.
     public var autoPictureInPictureSites: [String: Bool] = [:]
+    private var autoPictureInPicturePausedUntil: [String: Date] = [:]
     /// Dia's onboarding privacy choice "Block third-party ads and trackers": requests
     /// to listed ad and tracker domains are cancelled unless they are first-party.
     public var adAwayEnabled = true
@@ -1431,20 +1436,35 @@ public struct AppSettings: Codable, Equatable {
         if on { ignoreCacheHosts.insert(k) } else { ignoreCacheHosts.remove(k) }
     }
     /// Whether leaving a video tab on this page's site opens Picture in Picture.
-    public func allowsAutoPictureInPicture(url: String) -> Bool {
-        AppSettings.siteKey(for: url).flatMap { autoPictureInPictureSites[$0] } ?? autoPictureInPicture
+    public func allowsAutoPictureInPicture(url: String, now: Date = Date()) -> Bool {
+        guard let k = AppSettings.siteKey(for: url) else { return autoPictureInPicture }
+        if let deadline = autoPictureInPicturePausedUntil[k], deadline > now { return false }
+        return autoPictureInPictureSites[k] ?? autoPictureInPicture
+    }
+
+    /// Keep the site's usual choice for when the pause ends (#3043).
+    public mutating func pauseAutoPictureInPictureToday(url: String, now: Date = Date(), calendar: Calendar = .current) {
+        guard let k = AppSettings.siteKey(for: url), let day = calendar.dateInterval(of: .day, for: now) else { return }
+        autoPictureInPicturePausedUntil = autoPictureInPicturePausedUntil.filter { $0.value > now }
+        autoPictureInPicturePausedUntil[k] = day.end
     }
     /// Whether the Site Control Center has the switch on this page: Arc's is only on https pages (#2320). A site with a
     /// choice of its own has it on http too, since the switch is what takes that choice back.
-    public func showsAutoPictureInPicture(url: String) -> Bool {
+    public func showsAutoPictureInPicture(url: String, now: Date = Date()) -> Bool {
         guard let k = AppSettings.siteKey(for: url) else { return false }
         return URL(string: url)?.scheme?.lowercased() == "https" || autoPictureInPictureSites[k] != nil
+            || (autoPictureInPicturePausedUntil[k] ?? .distantPast) > now
     }
     /// The Site Control Center's switch: flips this site only. A site switched back to the setting
     /// for every site follows that setting again.
-    public mutating func toggleAutoPictureInPicture(url: String) {
+    public mutating func toggleAutoPictureInPicture(url: String, now: Date = Date()) {
         guard let k = AppSettings.siteKey(for: url) else { return }
-        let on = !allowsAutoPictureInPicture(url: url)
+        let on = !allowsAutoPictureInPicture(url: url, now: now)
+        setAutoPictureInPicture(on, site: k)
+    }
+
+    public mutating func setAutoPictureInPicture(_ on: Bool, site k: String) {
+        autoPictureInPicturePausedUntil[k] = nil
         autoPictureInPictureSites[k] = on == autoPictureInPicture ? nil : on
     }
     /// Settings saved without `toolbarDefaultMigrated` take the toolbar from Arc's View ▸
@@ -1626,6 +1646,7 @@ extension AppSettings {
         autoPictureInPictureOnMinimize = try c.decodeIfPresent(Bool.self, forKey: .autoPictureInPictureOnMinimize) ?? true
         pictureInPictureTucksAway = try c.decodeIfPresent(Bool.self, forKey: .pictureInPictureTucksAway) ?? false
         fullscreenVideosOwnSpace = try c.decodeIfPresent(Bool.self, forKey: .fullscreenVideosOwnSpace) ?? false
+        autoPictureInPicturePausedUntil = (try? c.decode([String: Date].self, forKey: .autoPictureInPicturePausedUntil)) ?? [:]
         autoPictureInPictureSites = (try? c.decodeIfPresent([String: Bool].self, forKey: .autoPictureInPictureSites)) ?? [:]
         let old = try decoder.container(keyedBy: LegacyKeys.self)
         let oldMaster = try old.decodeIfPresent(Bool.self, forKey: .blockAdsAndTrackers) ?? true
@@ -1675,6 +1696,7 @@ extension AppSettings {
         linksStayInPinnedFolders = try c.decodeIfPresent(Bool.self, forKey: .linksStayInPinnedFolders) ?? false
         openPinnedTabsInToday = try c.decodeIfPresent(Bool.self, forKey: .openPinnedTabsInToday) ?? false
         folderCards = try c.decodeIfPresent(Bool.self, forKey: .folderCards) ?? false
+        folderCardsTodayOnly = try c.decodeIfPresent(Bool.self, forKey: .folderCardsTodayOnly) ?? false
         tabColors = try c.decodeIfPresent(Bool.self, forKey: .tabColors) ?? false
         manualTabHeaders = try c.decodeIfPresent(Bool.self, forKey: .manualTabHeaders) ?? false
         moreFolderIcons = try c.decodeIfPresent(Bool.self, forKey: .moreFolderIcons) ?? false

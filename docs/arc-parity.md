@@ -412,6 +412,11 @@ Off cards the drag is Arc's: the same stack with its count and its words floats 
 rows stay in place, dimmed, no gap opens, and Arc's line shows where they land (`SidebarDragGap.look`, scenario
 sidebar-drag-picked-stack).
 A link dragged in from a page keeps Arc's line.
+With Cards in Today only (Discussion #2536), under Open folders on cards and off by default, the groups in Today are on cards and
+pinned folders look and work as they do with cards off (`AppSettings.cards(inToday:)`, scenario folder-cards-today-only):
+Arc's row, menu and folder glyph, no color, and New Folder makes a pinned folder again. A drag is that of the section it
+is over: Arc's line in Pinned, Dia's gap in Today. A pinned folder moved to Today comes on a card with what it holds, and
+a group pinned goes off it; both keep their color for when they are back.
 
 On cards a group holds a group, a box in a box, in Today as in Pinned, as Dia's do. A folder let go in Today stays a
 group there, also one let go on a group in Today, where Arc unpacks it (`TabGroupEdits.unpacksIntoToday`). A group's
@@ -540,7 +545,10 @@ icon", off by default. Arc shows an extension's popup in a detached titled windo
 switch on it is a popover as in Safari and Chrome: the system's popover material, 12 pt corners, a 20 × 10 pt arrow whose
 tip is under the middle of the extension's button, the body centred under it and kept 4 pt inside the screen, no title
 bar, and it stays where it opened. It covers Chrome's popups and the window a popup's page opens in on a WebKit page or
-with no page (`ExtensionPopover`, scenario extension-popup-popover). Off, popups are Arc's window.
+with no page (`ExtensionPopover`, scenario extension-popup-popover). Off, popups are Arc's window. With the toolbar hidden
+(Victor's yes, 30 Dec 2026, GitHub #2434), an extension picked in the menu bar's Extensions menu has its popover under that
+menu's title (scenario extension-popup-extensions-menu-title). Its shortcut and the command bar have nothing to point at
+then, nor has the menu in full screen or with the menu bar hidden, so there it opens as Arc's window.
 
 Cra's own, not in Arc (after Dia, from Toni's screenshot of 30 Nov 2026): Settings ▸ Tabs ▸ "Tab card on hover"
 (`tabHoverCard`), off by default. A pointer resting on a tab row, the open one too, opens a card right of the sidebar,
@@ -732,7 +740,8 @@ Read from a 2x still of the menu beside a capture, with two easels ("Test", "Mov
   each easel by name with the easel squiggle. An easel is picked in the menu itself: there is no
   "Send To…" row opening a second list, which is what Cra had.
 - Cra: the same field and rows. Save to Library (#2154) keeps the capture in a folder of Cra's own that Library ▸
-  Media shows as Cra Captures; clicked again, the row takes it out. Typing narrows
+  Media shows as Cra Captures; clicked again, the row takes it out. Save...'s panel gets no folder, as in Arc 1.178.2
+  (from the binary), so macOS opens it in the one used last (#3259). Typing narrows
   every row by its title, Return runs the picked row or the first one left, ↑ ↓ move, Escape ends the
   mode. At most eight easels are listed, the latest edited first; typing reaches the others. What the
   field does in Arc wasn't tried (Arc can only be looked at here), so the narrowing is Cra's reading

@@ -179,6 +179,19 @@ enum SyncedSidebar {
         ask({ $0.rename(tabID: id, to: name, shown: from, in: $1, now: Date()) }, shown: shown)
     }
 
+    /// Rename…, Move to ▸ and Delete Folder in a folder's long-press menu.
+    static func renameFolder(_ id: UUID, from: String, to name: String, shown: @escaping (SidebarDocument) -> Void) {
+        ask({ $0.renameFolder(id, to: name, shown: from, in: $1, now: Date()) }, shown: shown)
+    }
+
+    static func moveFolder(_ id: UUID, to space: UUID, shown: @escaping (SidebarDocument) -> Void) {
+        ask({ $0.moveFolder(id, to: space, in: $1, now: Date()) }, shown: shown)
+    }
+
+    static func deleteFolder(_ id: UUID, shown: @escaping (SidebarDocument) -> Void) {
+        ask({ $0.deleteFolder(id, in: $1, now: Date()) }, shown: shown)
+    }
+
     /// Changes this phone's requests, given the Mac's sidebar with them in it, and shows the result everywhere.
     private static func ask(_ body: @escaping (inout PhonePins, SidebarDocument) -> Void, shown: @escaping (SidebarDocument) -> Void = { _ in }) {
         guard let read = mac else { return }

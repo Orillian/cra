@@ -11,6 +11,7 @@
 #   scripts/scenario.sh web-features      the web features' scenarios (Tests/web-features.tsv), a release's gate
 #   scripts/scenario.sh snapshots         every scenario that takes a snapshot, compared strictly on a 2x screen, a release's gate
 #
+# CRA_FAIL_FAST=1 stops a scenario at its first failure (scripts/faults.py).
 # CRA_APP (default build/Cra.app) picks the build; CRA_FLAGS (FeatureFlags) is passed on, so
 # CRA_FLAGS=backdrop=material runs the NSVisualEffectView path. Scenarios marked
 # "requires screen" (they take over a Space) run only with CRA_SCENARIO_SCREEN=1, as in CI.
@@ -49,6 +50,22 @@
 #                               follow it), as it does once the last app it stayed for closes (#2334)
 #   snapshot <View[,n]> <name>  the nth visible view of that class drawn to PNG and compared with
 #                               Tests/Snapshots/<name>.png (CRA_SNAPSHOT_RECORD=1 records it)
+#   film <name> <seconds> <cra://…>  the window filmed from another process while that command runs, and its movement (how
+#                               far along at each moment, where and for how long) compared with Tests/Outside/<name>.json
+#                               (a busy Mac is waited out first, CRA_FILM_WAIT seconds at most)
+#   look <name>                 the window as macOS shows it, from another process, compared with Tests/Outside/<name>.png
+#   axtree <name>               all VoiceOver gets of the app's windows (role, name, value, frame, actions; not the page's own),
+#                               compared line by line with Tests/Outside/<name>.txt
+#                               CRA_OUTSIDE_RECORD=new records what these three compare with, =1 adds a film that goes
+#                               another way than those recorded (scripts/outside/outside.swift)
+#   press <name>                the button, row or box with that name, or the action of that name something has, pressed
+#                               through Accessibility, as VoiceOver does: no pointer, and also in a copy behind other apps. `film <name> <seconds> press <name>` films what it starts
+#   real keys <chord>…          real key presses through the window server, as `cmd+t` or `return` (requires screen)
+#   real type <text>            real typing; real press <x>,<y> a real click on that point of the window; real scroll <x>,<y>
+#                               <dx>,<dy> two fingers on a trackpad there; real drag <x>,<y> <x>,<y> the button held from the
+#                               one point to the other and let go there; real hover <name> the pointer for a second on what
+#                               the accessibility tree calls that (all: requires screen, nothing is sent unless the copy is
+#                               in front)
 #   fresh                       no seeded settings: onboarding shows, as on a new Mac
 #   seed <file> <json>          that data-folder file before launch (a seeded settings.json
 #                               replaces the default one). CraCore's ScenarioSeedTests decodes each
@@ -272,6 +289,12 @@ POPUP_ALERT_EXTENSION_ID="$(cat "$FIXTURES/PopupAlertExtension/ID")"
 UNLOCK_POPUP_EXTENSION_ID="$(cat "$FIXTURES/UnlockPopupExtension/ID")"
 SLOW_POPUP_EXTENSION_ID="$(cat "$FIXTURES/SlowPopupExtension/ID")"
 
+# quiet: the scenarios that may run beside others, one name a line (scripts/behaviour-trace.py runs those).
+if [ "${1:-}" = "quiet" ]; then
+  for f in Tests/Scenarios/*.scenario; do runs_in_lane "$f" && basename "$f" .scenario; done
+  exit 0
+fi
+
 if [ "${1:-}" = "all" ]; then
   # CRA_SCENARIO_SHARD=k/n runs every n-th scenario from the k-th (1-based), so n jobs share the list: one job
   # ran out of Nightly's hour after 118 of 321, and the rest never ran.
@@ -430,7 +453,18 @@ if grep -q '^requires screen' "$FILE" && [ "${CRA_SCENARIO_SCREEN:-}" != "1" ]; 
   echo "$NAME: skipped (takes over the screen; CRA_SCENARIO_SCREEN=1 runs it)"; exit 0
 fi
 
-OUT="$ROOT/build/scenarios/$NAME${CRA_FLAGS:+-${CRA_FLAGS//[^a-z]/}}"
+# A film needs a Mac with time for the camera: other builds make it drop frames and Cra leave out its launch shimmer. Waited
+# for until the load is under twice the cores, up to five minutes (CRA_FILM_WAIT, in seconds); then it is filmed as it is.
+if grep -q '^film ' "$FILE"; then
+  quiet_by=$((SECONDS + ${CRA_FILM_WAIT:-300}))
+  busy() { [ "$(sysctl -n vm.loadavg | awk '{print int($2)}')" -ge $((2 * $(sysctl -n hw.ncpu))) ]; }
+  if busy; then
+    echo "$NAME: waits for a quieter Mac to film (load $(sysctl -n vm.loadavg | awk '{print $2}'))"
+    while busy && [ $SECONDS -lt $quiet_by ]; do sleep 5; done
+  fi
+fi
+
+OUT="${CRA_SCENARIO_OUT:-$ROOT/build/scenarios}/$NAME${CRA_FLAGS:+-${CRA_FLAGS//[^a-z]/}}"
 rm -rf "$OUT" && mkdir -p "$OUT"
 # replace-app replaces the app it runs and info-plist-unreadable, helper-framework-gone and app-framework-gone change
 # it, so that is a copy
@@ -467,6 +501,8 @@ TEST_HOME="$DATA-home"
 mkdir -p "$TEST_HOME/Downloads"
 [ -e "$DATA/home" ] || ln -s "$TEST_HOME" "$DATA/home"   # for seed and expect-file, whose paths start at the data folder
 app_env=(env CRA_TEST_DOWNLOADS_DIR="$TEST_HOME/Downloads")
+# A Cra built with CRA_COVERAGE=1 writes which of its code ran, one file a process (%c: also when it doesn't end normally).
+[ -n "${CRA_TRACE_DIR:-}" ] && app_env+=(LLVM_PROFILE_FILE="$CRA_TRACE_DIR/%p%c.profraw")
 # Standard fetches EasyList for its $popup rules (StandardPopupRules). A run doesn't, unless it says which list to use
 # (popup-filter-standard): the download landing mid-run rebuilt the filter set under popup-filter-rules' own rule.
 app_env+=(CRA_STANDARD_POPUP_LISTS=)
@@ -519,6 +555,7 @@ FAULTS=0
 LOG_OFFSET=0
 PROBLEMS=()
 problem() { PROBLEMS+=("$1"); echo "  ✗ $1"; }
+OUTSIDE_NEW=()
 NOTES=()
 # A budget or a snapshot: a failure, or only a note under CRA_BUDGETS=report.
 budget_problem() {
@@ -594,6 +631,18 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "text/html")
             self.send_header("Cache-Control", "no-cache")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        # /rules?of=<file>&more=<n>: a filter list of the fixtures with that many network rules after its own, for one over
+        # Chromium's limit without half a megabyte of fixture.
+        if self.path.startswith("/rules"):
+            of, more = re.search(r"[?&]of=([\w.-]+)", self.path), re.search(r"[?&]more=(\d+)", self.path)
+            with open(os.path.join(sys.argv[1], of.group(1)), encoding="utf-8") as f:
+                body = (f.read() + "".join(f"/test-size-{i}.js$script\n" for i in range(int(more.group(1))))).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -758,7 +807,8 @@ if [ -n "${CRA_LAUNCH_DIR:-}" ]; then
 fi
 # hold-fds: this shell holds 3 and 4 open while it starts Cra, so Cra inherits them (#752).
 grep -q '^hold-fds' "$FILE" && exec 3</dev/null 4</dev/null
-CRA_DATA_DIR="$APP_DATA" CRA_COMMAND_FILE="$CMD" CRA_HITCH_LOG="$HITCH" CRA_TEST_BACKGROUND=1 CRA_WEBKIT_HOSTS=localhost \
+MOTIONS="$OUT/motions.log"; rm -f "$MOTIONS"
+CRA_DATA_DIR="$APP_DATA" CRA_COMMAND_FILE="$CMD" CRA_HITCH_LOG="$HITCH" CRA_MOTION_LOG="$MOTIONS" CRA_TEST_BACKGROUND=1 CRA_WEBKIT_HOSTS=localhost \
   CRA_ARC_DIR="$FIXTURES/Arc" CRA_FLAGS="${CRA_FLAGS:-}" \
   "${app_env[@]}" "$EXE" ${app_args[@]+"${app_args[@]}"} >"$OUT/stdout.log" 2>&1 &
 PID=$!
@@ -786,6 +836,18 @@ stage_back() {
   STAGE_BEFORE=""
 }
 
+# macOS's colour sampler is a process of its own, and its loupe stays over the whole screen after the page called it off
+# and the copy quit: on GitHub's Macs every later click landed on it (peek-floating-sidebar-click and theme-editor-texture,
+# 1 Jan 2027). It ignores a plain kill. Only one that came up during a scenario that opens one.
+SAMPLERS_BEFORE=""
+grep -q 'EyeDropper()' "$FILE" && SAMPLERS_BEFORE=" $(pgrep -x ColorSampler | tr '\n' ' ')"
+samplers_back() {
+  [ -n "$SAMPLERS_BEFORE" ] || return 0
+  for p in $(pgrep -x ColorSampler); do
+    case "$SAMPLERS_BEFORE" in *" $p "*) ;; *) kill -KILL "$p" 2>/dev/null ;; esac
+  done
+}
+
 cleanup() {
   stage_back
   spaces_back
@@ -796,6 +858,7 @@ cleanup() {
   [ -n "${BYSTANDER:-}" ] && { kill "$BYSTANDER"; wait "$BYSTANDER"; } 2>/dev/null
   [ -n "${PANEL:-}" ] && { kill "$PANEL"; wait "$PANEL"; } 2>/dev/null
   [ -n "${STRIPES:-}" ] && { kill "$STRIPES"; wait "$STRIPES"; } 2>/dev/null
+  samplers_back
   kill "$SERVER" "$STALLER" "$TRICKLER" "$WS_SERVER" 2>/dev/null
   cp "$DATA"/cra*.log "$OUT/" 2>/dev/null
   [ -f "$OUT/app/Cra.app/Contents/Info.plist" ] && chmod 644 "$OUT/app/Cra.app/Contents/Info.plist"
@@ -872,6 +935,7 @@ source "$ROOT/scripts/until-log.sh"
 source "$ROOT/scripts/scenario-stalls.sh"
 echo "$NAME (pid $PID, logs in ${OUT#"$ROOT"/})"
 while IFS= read -r raw || [ -n "$raw" ]; do
+  if [ "${CRA_FAIL_FAST:-}" = 1 ] && [ ${#PROBLEMS[@]} -gt 0 ]; then echo "  stopped at the first failure"; break; fi
   line="$(scenario_line "$raw")" || continue
   line="$(expand "$line")"
   [ -z "$line" ] && continue
@@ -989,6 +1053,33 @@ while IFS= read -r raw || [ -n "$raw" ]; do
         if ! verdict=$("$OUT/compare-png" "$ref" "$shot" "$OUT/snapshots/$3.diff.png" 2>&1); then
           if [ "${CRA_SNAPSHOTS:-}" = "strict" ]; then problem "snapshot $3: $verdict"; else budget_problem "snapshot $3: $verdict"; fi
         fi
+      fi ;;
+    press)
+      helper outside outside-build.log "$ROOT/scripts/outside/outside.swift" xcrun swiftc -O
+      if [ ! -x "$OUT/outside" ]; then problem "the outside helper did not build (outside-build.log)"
+      else shift; said=$("$OUT/outside" named "$PID" "$*" 2>&1) || problem "press $*: $said"; fi ;;
+    real)
+      helper outside outside-build.log "$ROOT/scripts/outside/outside.swift" xcrun swiftc -O
+      if [ ! -x "$OUT/outside" ]; then problem "the outside helper did not build (outside-build.log)"
+      else kind="$2"; shift 2; said=$("$OUT/outside" "$kind" "$PID" "$@" 2>&1) || problem "real $kind $*: $said"; [ -z "$said" ] || echo "  $said"; fi ;;
+    film|look|axtree)
+      kind="$1"; name="${2:-}"; ext=json; [ "$kind" = look ] && ext=png; [ "$kind" = axtree ] && ext=txt
+      helper outside outside-build.log "$ROOT/scripts/outside/outside.swift" xcrun swiftc -O
+      [ -x "$OUT/outside" ] || { problem "the outside helper did not build (outside-build.log)"; continue; }
+      mkdir -p "$OUT/outside-now"; new="$OUT/outside-now/$name.$ext"; ref="${CRA_OUTSIDE_REFERENCE:-$ROOT/Tests/Outside}/$name.$ext"; rm -f "$new"
+      if [ "$kind" = film ]; then seconds="$3"; shift 3; said=$("$OUT/outside" film "$PID" "$seconds" "$new" "$CMD" "$*" 2>&1)
+      else said=$("$OUT/outside" "$kind" "$PID" "$new" 2>&1); fi
+      [ -z "$said" ] || echo "  $kind $name: $said"
+      if [ ! -s "$new" ]; then problem "$kind $name: nothing read ($said)"
+      elif [ "${CRA_OUTSIDE_RECORD:-}" = new ] || { [ "${CRA_OUTSIDE_RECORD:-}" = 1 ] && [ "$kind" = film ]; }; then OUTSIDE_NEW+=("$name.$ext")
+      elif [ ! -f "$ref" ]; then problem "no Tests/Outside/$name.$ext (CRA_OUTSIDE_RECORD=new records it)"
+      elif [ "$kind" = film ]; then
+        verdict=$("$OUT/outside" compare-film "$ref" "$new" 2>&1) || problem "film $name: $verdict"
+      elif [ "$kind" = axtree ]; then
+        diff "$ref" "$new" >"$OUT/outside-now/$name.diff" || problem "axtree $name: $(grep -c '^[<>]' "$OUT/outside-now/$name.diff") lines differ: $(grep '^[<>]' "$OUT/outside-now/$name.diff" | head -4 | cut -c1-160 | tr '\n' '|')"
+      else
+        helper compare-png compare-png.log "$ROOT/scripts/compare-png.swift" xcrun swiftc -O
+        verdict=$("$OUT/compare-png" "$ref" "$new" "$OUT/outside-now/$name.diff.png" 2>&1) || problem "look $name: $verdict"
       fi ;;
     cover)
       if [ "${2:-}" = "link" ]; then
@@ -1449,6 +1540,29 @@ if alive; then
   [ $((rss / 1024)) -le "$RSS_BUDGET" ] || budget_problem "Cra uses $((rss / 1024)) MB, budget $RSS_BUDGET MB"
 elif [ -z "$EXPECTED_EXIT" ]; then
   problem "Cra is not running at the end"
+fi
+# The animations it is known to start (scripts/motions.py; CRA_MOTIONS_RECORD=1 records them, =new from scratch).
+motions_known="$ROOT/Tests/Motions/$NAME.txt"
+if [ -n "${CRA_MOTIONS_RECORD:-}${CRA_OUTSIDE_RECORD:-}" ] && [ ${#PROBLEMS[@]} -gt 0 ]; then
+  echo "  nothing recorded: this run failed"
+elif [ -n "${CRA_MOTIONS_RECORD:-}" ]; then
+  [ "$CRA_MOTIONS_RECORD" = new ] && how=new || how=record
+  echo "  motions: $(python3 -I "$ROOT/scripts/motions.py" "$how" "$motions_known" "$MOTIONS" 2>&1)"
+elif [ -f "$motions_known" ] && [[ "${CRA_FLAGS:-}" == *backdrop=material* ]]; then
+  echo "  motions: not compared: the references are of the layer backdrop, and this path draws with other views"
+elif [ -f "$motions_known" ]; then
+  moved=$(python3 -I "$ROOT/scripts/motions.py" check "$motions_known" "$MOTIONS" 2>&1) || problem "motions: $(printf '%s' "$moved" | head -5 | tr '\n' '|')"
+fi
+# What it looked like from outside, from a run with nothing wrong only.
+if [ ${#OUTSIDE_NEW[@]} -gt 0 ] && [ ${#PROBLEMS[@]} -eq 0 ]; then
+  references="${CRA_OUTSIDE_REFERENCE:-$ROOT/Tests/Outside}"; mkdir -p "$references"
+  for file in "${OUTSIDE_NEW[@]}"; do
+    [ "$CRA_OUTSIDE_RECORD" = new ] && rm -f "$references/$file"
+    case "$file" in
+      *.json) echo "  film ${file%.json}: $("$OUT/outside" add-film "$references/$file" "$OUT/outside-now/$file" 2>&1)" ;;
+      *) cp "$OUT/outside-now/$file" "$references/$file"; echo "  recorded $file" ;;
+    esac
+  done
 fi
 # Start-up, then what counts from the first command (scenario-stalls.sh).
 read -r launch maxstall over50 over16 < <(cat "$OUT/hitch.earlier" "$HITCH" 2>/dev/null | scenario_stalls || echo "0 0 0 0")

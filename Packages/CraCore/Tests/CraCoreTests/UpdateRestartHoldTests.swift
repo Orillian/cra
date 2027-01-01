@@ -31,6 +31,18 @@ struct UpdateRestartHoldTests {
         #expect(!UpdateRestartHold.isDarkWake(capabilities: 0))
     }
 
+    @Test func fullWakeCanPrecedeLoginKeychainUnlock() {
+        func held(_ capabilities: Int?, screen: Bool, keychain: Bool?) -> Bool {
+            UpdateRestartHold.profileBlocker(capabilities: capabilities, screenLocked: screen, keychainLocked: keychain) != nil
+        }
+        #expect(held(0b1001, screen: false, keychain: false))
+        #expect(held(0b1111, screen: true, keychain: true))
+        #expect(held(nil, screen: true, keychain: true))
+        #expect(!held(0b1111, screen: true, keychain: false))
+        #expect(!held(0b1111, screen: false, keychain: true))
+        #expect(!held(0b1111, screen: true, keychain: nil))
+    }
+
     /// The question itself, against a page's stand-in: `handler` is what its beforeunload does with the event.
     private func answer(touched: Bool, handler: String) -> String? {
         let js = JSContext()!

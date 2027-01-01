@@ -243,6 +243,13 @@ struct DesignSidebarPage: View {
                 SettingsSwitchRow("Open folders on cards",
                                   detail: "An open folder sits on a colored card, as in Dia.",
                                   isOn: $store.settings.folderCards) { SettingsArt.folderCards }
+                // Discussion #2536: pinned folders look and work as with cards off (AppSettings.cards(inToday:)).
+                if SettingsGate.todayOnlyCards.isOpen(gate) {
+                    SettingsCardDivider()
+                    SettingsSwitchRow("Cards in Today only",
+                                      detail: "Pinned folders keep their plain look.",
+                                      isOn: $store.settings.folderCardsTodayOnly) { SettingsArt.todayOnlyCards }
+                }
                 // Discord (Ady, 9 Dec 2026), on cards only: Dia's site icon on a folder, or Arc's folder (GroupIcon).
                 if SettingsGate.siteIconsOnFolders.isOpen(gate) {
                     SettingsCardDivider()
@@ -332,7 +339,7 @@ struct DesignPagesPage: View {
                 SettingsCardDivider()
                 // Not in Arc: optically matches emojis, SF symbols and custom space pictures across the dock, header,
                 // space editor and creation previews (SpaceIconSize). Off by default. Lives on Design ▸ Pages to keep
-                // Design ▸ Sidebar within SettingsGateTests.noPageIsAWall (30 rows).
+                // Design ▸ Sidebar within SettingsGateTests.noPageIsAWall.
                 SettingsSwitchRow("Normalize space icon sizes",
                                   detail: "Emojis, symbols and pictures look equally large.",
                                   isOn: $store.settings.normalizeSpaceIconSize) { SettingsArt.normalizeSpaceIconSize }
@@ -398,9 +405,8 @@ struct DesignCommandBarPage: View {
                                  trailing: {
                                      Picker(L10n.tr("Recent tabs"), selection: $store.settings.commandBarRecentRows) {
                                          ForEach(CommandBarRowWindow.recentRowChoices, id: \.self) { Text("\($0)").tag($0) }
-                                         // Discussions #1563, not in Arc: an empty ⌘T is the field alone.
                                          Divider()
-                                         Text(L10n.tr("None")).tag(0)
+                                         Text(CommandBarRowWindow.noRecentRowsTitle).tag(0)
                                      }
                                      .labelsHidden().fixedSize()
                                  })

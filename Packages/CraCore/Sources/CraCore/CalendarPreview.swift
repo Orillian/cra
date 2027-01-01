@@ -130,10 +130,16 @@ public enum CalendarPreview {
         if let meet = item["hangoutLink"] as? String { return meet }
         if let points = (item["conferenceData"] as? [String: Any])?["entryPoints"] as? [[String: Any]],
            let video = points.first(where: { $0["entryPointType"] as? String == "video" })?["uri"] as? String { return video }
-        for text in [item["location"], item["description"]].compactMap({ $0 as? String }) {
-            if let url = meetingAddress(in: text) { return url }
-        }
-        return nil
+        if let location = item["location"] as? String, let url = meetingAddress(in: location) { return url }
+        guard let notes = item["description"] as? String else { return nil }
+        // An address or email in angle brackets alone is still plain text. Look for a link, break or closing tag.
+        let tag = #"<(?:a\s[^<>]*|br\s*/?|/[a-z][a-z0-9-]*\s*)>"#
+        guard notes.contains("<"), notes.range(of: tag, options: [.regularExpression, .caseInsensitive]) != nil
+        else { return meetingAddress(in: notes) }
+        // Keep the detector from including a closing tag in the address. Decode query separators once (#3291).
+        let text = notes.replacingOccurrences(of: #"[<>]"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"&(?:amp|AMP|#0*38|#[xX]0*26);"#, with: "&", options: .regularExpression)
+        return meetingAddress(in: text)
     }
 
     private static let meetingHosts = ["meet.google.com", "zoom.us", "teams.microsoft.com", "teams.live.com", "whereby.com", "webex.com", "around.co"]
@@ -161,6 +167,16 @@ public enum CalendarPreview {
         return max(0, CGFloat(hour) * hourHeight - 13)
     }
 
+    /// How far down `day`'s timeline `date` is, in hour rows: by the clock, so an event stays at its label on the days the
+    /// clocks change, which last 23 or 25 hours under the same 24 rows (GitHub #3231). 0 before the day, 24 after it.
+    public static func rows(to date: Date, day: Date, calendar: Calendar = .current) -> CGFloat {
+        let start = calendar.startOfDay(for: day)
+        guard date > start else { return 0 }
+        guard let end = calendar.date(byAdding: .day, value: 1, to: start), date < end else { return 24 }
+        let clock = calendar.dateComponents([.hour, .minute, .second], from: date)
+        return CGFloat(clock.hour ?? 0) + CGFloat((clock.minute ?? 0) * 60 + (clock.second ?? 0)) / 3600
+    }
+
     /// A timed event on the day's timeline: points from the top of midnight, its width share and
     /// column (Arc's CalendarLayout: events that overlap share the row side by side).
     public struct Placement: Equatable, Sendable {
@@ -176,7 +192,7 @@ public enum CalendarPreview {
         guard let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) else { return [] }
         let timed = events.filter { !$0.allDay && $0.end > dayStart && $0.start < dayEnd }
             .sorted { ($0.start, $1.end) < ($1.start, $0.end) }
-        func y(_ d: Date) -> CGFloat { CGFloat(min(max(d, dayStart), dayEnd).timeIntervalSince(dayStart) / 3600) * hourHeight }
+        func y(_ d: Date) -> CGFloat { rows(to: d, day: day, calendar: calendar) * hourHeight }
 
         var out: [Placement] = []
         var group: [Placement] = []
@@ -300,8 +316,9 @@ public enum CalendarPreview {
         return rest.isEmpty ? (nil, title) : (String(first), rest)
     }
 
-    /// Identifies an event for dismissal (title and start).
-    public static func key(_ e: Event) -> String { "\(e.title)|\(e.start.timeIntervalSince1970)" }
+    /// Identifies a call for dismissal: where it is held, and its start, as a repeated call keeps its address. Two calls can
+    /// share a title and start (#3290). Not the event's link: one call on two accounts' calendars has a link on each.
+    public static func key(_ e: Event) -> String { "\(e.meetingURL ?? e.title)|\(e.start.timeIntervalSince1970)" }
 
     /// "9:10 – 9:30" on the Mac's own 12- or 24-hour clock.
     public static func timeRange(_ e: Event, locale: Locale = L10n.dateLocale()) -> String {

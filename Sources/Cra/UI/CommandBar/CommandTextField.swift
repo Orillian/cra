@@ -185,7 +185,10 @@ final class CommandTextField {
             field.stringValue = text
             lastTyped = text
             pendingCompletion = nil
-            field.currentEditor()?.selectedRange = NSRange(location: (text as NSString).length, length: 0)
+            let end = NSRange(location: (text as NSString).length, length: 0)
+            let editor = field.currentEditor()
+            editor?.selectedRange = end
+            (editor as? NSTextView)?.scrollRangeToVisible(end)
             suppressChange = false
             controller.update(query: text, allowCompletion: false)
         }
@@ -232,6 +235,22 @@ final class CommandTextField {
             controller.update(query: textView.string, allowCompletion: false)
         }
 
+        private func settleCompletion(_ textView: NSTextView, completion: String, toStart: Bool) {
+            let settled = TypedCompletion.savedHTTPSAddress(for: completion, rowURL: completingRow?.url) ?? textView.string
+            if settled != textView.string, let field {
+                suppressChange = true
+                field.stringValue = settled
+                suppressChange = false
+            }
+            let caret = NSRange(location: toStart ? 0 : (settled as NSString).length, length: 0)
+            textView.setSelectedRange(caret)
+            textView.scrollRangeToVisible(caret)
+            undo?.settled(to: settled)
+            lastTyped = settled
+            pendingCompletion = nil
+            controller.update(query: settled, allowCompletion: false)
+        }
+
         func controlTextDidChange(_ obj: Notification) {
             guard !suppressChange, let field else { return }
             let text = field.stringValue
@@ -276,6 +295,17 @@ final class CommandTextField {
                 controller.moveSelection(by: step)
                 return true
             }
+            if let command = AddressFieldNavigation.completionCommand(selector: NSStringFromSelector(selector)),
+               let completion = pendingCompletion, textView.selectedRange.length > 0 {
+                switch command {
+                case .acceptToEnd:
+                    settleCompletion(textView, completion: completion, toStart: false)
+                    return true
+                case .collapseToStart:
+                    settleCompletion(textView, completion: completion, toStart: true)
+                    return true
+                }
+            }
             switch selector {
             case #selector(NSResponder.moveDown(_:)):
                 controller.moveSelection(by: 1); return true
@@ -306,17 +336,9 @@ final class CommandTextField {
                 return true
             case #selector(NSResponder.insertTab(_:)) where controller.enterScope():
                 return true
-            case #selector(NSResponder.insertTab(_:)), #selector(NSResponder.moveRight(_:)), #selector(NSResponder.moveToEndOfLine(_:)):
+            case #selector(NSResponder.insertTab(_:)), #selector(NSResponder.moveRight(_:)):
                 if let completion = pendingCompletion, textView.selectedRange.length > 0 {
-                    if let url = TypedCompletion.savedHTTPSAddress(for: completion, rowURL: completingRow?.url) {
-                        restoreTyped(url)
-                        return true
-                    }
-                    let text = textView.string
-                    textView.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
-                    lastTyped = text
-                    pendingCompletion = nil
-                    controller.update(query: text, allowCompletion: false)
+                    settleCompletion(textView, completion: completion, toStart: false)
                     return true
                 }
                 return selector == #selector(NSResponder.insertTab(_:))

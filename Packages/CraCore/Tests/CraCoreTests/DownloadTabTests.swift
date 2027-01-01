@@ -17,6 +17,21 @@ struct DownloadTabTests {
         #expect(closes(placed: false, cancelled: true))
     }
 
+    @Test(.bug("https://github.com/crabrowser/cra/issues/3163"))
+    func aLinkCanStartBeforeItsTabIsAdopted() {
+        func adopted(_ starts: Int, committed: Bool = false, loading: Bool = false, startedHere: Bool = true) -> Bool {
+            DownloadTab.closes(placed: true, cancelled: false, startedHere: startedHere, loading: loading, pinned: false,
+                               canGoBack: false, committedLoad: committed, navigationStarts: starts, anotherPage: true, adoptedLink: true)
+        }
+        #expect(adopted(0))
+        #expect(!closes(navigationStarts: 0))
+        #expect(!adopted(0, loading: true))
+        #expect(!adopted(0, startedHere: false))
+        #expect(!adopted(0, committed: true))
+        #expect(!adopted(1, committed: true))
+        #expect(!adopted(2))
+    }
+
     /// The save panel stands over the tab until the file has a place.
     @Test func itStaysWhileTheFileHasNoPlace() {
         #expect(!closes(placed: false))

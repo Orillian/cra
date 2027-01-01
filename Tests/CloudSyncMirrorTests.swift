@@ -19,6 +19,7 @@ enum CloudSyncMirrorTests {
         try await aDeletedZoneGetsThisMacsBundleAgain()
         try await aDeletedEaselGoesAndConflictCopiesStay()
         try await theStateOutlivesTheMirror()
+        try await theArchivesRecordOutlivesTheMirror()
         try await aDamagedRecordIsNeverWritten()
         try await onlyARoundThatMovesABundleReadsItsFiles()
         try await theDocumentsCopyIsReadOnlyWhenSomethingChanged()
@@ -308,6 +309,16 @@ enum CloudSyncMirrorTests {
         check(again.state == a.mirror.state, "cloud-sync.json holds the token, the records and their tags")
         check(try await again.sync() == .idle, "a relaunch neither downloads nor uploads again")
         check(server.saves == 1, "one save")
+    }
+
+    private static func theArchivesRecordOutlivesTheMirror() async throws {
+        let server = InMemoryCloudSyncTransport.Server()
+        let a = try Mac(server)
+        let entry = ArchiveSync.Seen(id: UUID(), at: Date(timeIntervalSince1970: 1_000_000))
+        try a.mirror.rememberArchive(ArchiveSync.Local(seen: [entry]))
+        check(FileManager.default.fileExists(atPath: a.folder.appendingPathComponent("archive-sync.json").path), "what this Mac's archive held is kept in archive-sync.json")
+        let again = CloudSyncMirror(folder: a.folder, transport: InMemoryCloudSyncTransport(server: server))
+        check(again.archiveLocal == ArchiveSync.Local(seen: [entry]), "and a relaunch reads it back")
     }
 
     private static func aDamagedRecordIsNeverWritten() async throws {

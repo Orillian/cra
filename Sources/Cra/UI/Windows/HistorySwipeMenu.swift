@@ -19,8 +19,13 @@ final class HistorySwipeMenu {
     private let direction: BackForwardMenu.Direction
     private let inverted: Bool
 
+    var contacts = HeldHistorySwipe.Contacts()
     private var hold = HeldHistorySwipe.Hold()
     private var timer: Timer?
+    private let began = ProcessInfo.processInfo.systemUptime
+    /// For the log: whether lifting would navigate, and how often the fingers moved on and the hold began again.
+    private var farEnough = false
+    private var restarts = 0
     private var position = CGPoint.zero
     private var origin = CGPoint.zero
     private var selection: HeldHistorySwipe?
@@ -39,12 +44,16 @@ final class HistorySwipeMenu {
             guard let tab = main.browsers.visibleTabID(ofPageView: page),
                   let runtime = main.browsers.runtime(for: tab) else { continue }
             let browser = runtime.browser
-            // Back with no page behind it can mean "close this tab". That stays Chromium's.
-            guard main.sidebarPeek == nil, !main.backForwardMenu.isOpen,
-                  direction == .back ? browser.canGoBack : browser.canGoForward else { return }
+            guard main.sidebarPeek == nil, !main.backForwardMenu.isOpen else {
+                CraLog.note("held swipe: no list from the start: menuOpen=\(main.backForwardMenu.isOpen ? 1 : 0) peek=\(main.sidebarPeek != nil ? 1 : 0)")
+                return
+            }
             // A navigation can leave a zero-sized renderer inside the page. Anchor to the
             // pane's WebContents view, which also survives choosing a cached history entry.
-            guard let content = runtime.pageViews.last, !content.visibleRect.isEmpty else { return }
+            guard let content = runtime.pageViews.last, !content.visibleRect.isEmpty else {
+                CraLog.note("held swipe: no list from the start: the page has no view on screen")
+                return
+            }
             current = HistorySwipeMenu(swiper: swiper, page: content, main: main, tab: tab,
                                        url: browser.currentURL, direction: direction)
             return
@@ -77,7 +86,9 @@ final class HistorySwipeMenu {
         let now = ProcessInfo.processInfo.systemUptime
         let previous = hold.deadline
         _ = hold.update(at: now, position: point, ready: ready)
+        farEnough = ready
         guard hold.deadline != previous else { return }
+        restarts += 1
         timer?.invalidate()
         guard let deadline = hold.deadline else { return }
         let timer = Timer(fire: Date(timeIntervalSinceNow: deadline - now), interval: 0, repeats: false) { [weak self] _ in
@@ -89,13 +100,21 @@ final class HistorySwipeMenu {
 
     private func held() {
         guard stillOnPage, let main, let page, !main.backForwardMenu.isOpen,
-              hold.hasElapsed(at: ProcessInfo.processInfo.systemUptime) else { return }
+              hold.hasElapsed(at: ProcessInfo.processInfo.systemUptime) else { return noteNoList("when the hold was over") }
         main.showBackForwardMenu(tab: tab, direction: direction, anchor: page, swipe: self)
+    }
+
+    /// Why the arrow stayed without a list (#3109), for cra.log and Export Diagnostics. An ordinary lift before the page
+    /// answered says so too: `current=0`.
+    private func noteNoList(_ when: String) {
+        let elapsed = hold.hasElapsed(at: ProcessInfo.processInfo.systemUptime)
+        CraLog.note("held swipe: no list \(when): current=\(Self.current === self ? 1 : 0) samePage=\(stillOnPage ? 1 : 0) "
+            + "menuOpen=\(main?.backForwardMenu.isOpen == true ? 1 : 0) peek=\(main?.sidebarPeek != nil ? 1 : 0) still=\(elapsed ? 1 : 0)")
     }
 
     func present(_ menu: BackForwardMenuView) {
         guard stillOnPage, let page, let parent = page.window, let main, let swiper,
-              !main.backForwardMenu.isOpen, hold.hasElapsed(at: ProcessInfo.processInfo.systemUptime) else { return }
+              !main.backForwardMenu.isOpen, hold.hasElapsed(at: ProcessInfo.processInfo.systemUptime) else { return noteNoList("when the page answered") }
         let selection = HeldHistorySwipe(direction: direction, rows: menu.rowCount, inverted: inverted, startY: position.y)
         guard let row = selection.selected else { return }
         // Hide only the arrow. Chromium must keep consuming wheel events while the fingers
@@ -178,6 +197,11 @@ final class HistorySwipeMenu {
 
     func finish(pick: Bool) {
         guard Self.current === self else { return }
+        let held = ProcessInfo.processInfo.systemUptime - began
+        if !isTracking, held > 1 {
+            CraLog.note("held swipe: over after \(String(format: "%.1f", held)) s without a list: contacts=\(contacts.count ?? 0) "
+                + "far=\(farEnough ? 1 : 0) moves=\(restarts) lifted=\(pick ? 1 : 0)")
+        }
         let choose = pick && stillOnPage
         Self.current = nil
         stopMotion()

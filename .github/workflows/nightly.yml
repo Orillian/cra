@@ -115,6 +115,12 @@ jobs:
       - name: Test display
         run: scripts/virtual-display.sh
 
+      # GitHub's Macs are in light mode; the scenarios were written on Macs in dark mode, and the colours they expect
+      # (the window's edge, a sidebar control's glass, a keycap) are other ones in light. An app reads it as it starts.
+      # A scenario that is about light mode says so with cra://debug?systemAppearance=light.
+      - name: Dark mode
+        run: scripts/ci-dark-mode.sh
+
       - name: Scenarios
         env:
           CRA_FLAGS: backdrop=${{ matrix.backdrop }}

@@ -12,6 +12,42 @@ struct HeldHistorySwipeTests {
         #expect(BackForwardMenu.logLine(.back, rows: 2, error: nil) == "back-forward menu: back, 2 rows")
     }
 
+    /// Chromium kept its arrow and went back on the lift, but the list never opened with a third contact on the trackpad.
+    @Test(.bug("https://github.com/crabrowser/cra/issues/3109"), arguments: [1, 2, 3, 4])
+    func aRestingThumbKeepsTheHold(contacts: Int) {
+        var hand = HeldHistorySwipe.Contacts()
+        for _ in 0..<3 {
+            #expect(hand.read(count: contacts, lifted: false, landed: false, cancelled: false, listOpen: false) == .follow)
+        }
+        #expect(hand.read(count: contacts, lifted: false, landed: false, cancelled: false, listOpen: true) == .follow)
+        #expect(hand.read(count: contacts, lifted: true, landed: false, cancelled: false, listOpen: true) == .lift)
+    }
+
+    @Test func theOpenListClosesWhenTheContactsChange() {
+        func open(under contacts: Int) -> HeldHistorySwipe.Contacts {
+            var hand = HeldHistorySwipe.Contacts()
+            _ = hand.read(count: contacts, lifted: false, landed: false, cancelled: false, listOpen: false)
+            return hand
+        }
+        var third = open(under: 2)
+        #expect(third.read(count: 3, lifted: false, landed: false, cancelled: false, listOpen: true) == .interrupt)
+        var landing = open(under: 2)
+        #expect(landing.read(count: 2, lifted: false, landed: true, cancelled: false, listOpen: true) == .interrupt)
+        var swapped = open(under: 2)
+        #expect(swapped.read(count: 3, lifted: true, landed: false, cancelled: false, listOpen: true) == .interrupt)
+        var gone = open(under: 3)
+        #expect(gone.read(count: 2, lifted: false, landed: false, cancelled: false, listOpen: true) == .interrupt)
+        // macOS can report two lifts one at a time: the first ends the gesture.
+        var one = open(under: 2)
+        #expect(one.read(count: 1, lifted: true, landed: false, cancelled: false, listOpen: true) == .lift)
+        // A system interruption is no lift, with the list open or not.
+        for listOpen in [true, false] {
+            var cut = open(under: 2)
+            #expect(cut.read(count: 2, lifted: true, landed: false, cancelled: true, listOpen: listOpen) == .interrupt)
+            #expect(cut.read(count: 0, lifted: false, landed: false, cancelled: false, listOpen: listOpen) == .interrupt)
+        }
+    }
+
     @Test(arguments: [BackForwardMenu.Direction.back, .forward])
     func everyPageCanBePickedInAShortWindowAtEitherEdge(direction: BackForwardMenu.Direction) {
         let count = BackForwardMenu.maxRows

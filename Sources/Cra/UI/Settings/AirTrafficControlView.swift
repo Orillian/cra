@@ -103,9 +103,10 @@ struct AirTrafficControlView: View {
                 }
             }
             .onChange(of: list.map(\.id)) { _, ids in drag.listChanged(ids) }
-            .onChange(of: list.last?.id) { _, id in
-                guard let id, focusedRoute == id else { return }
-                withAnimation { proxy.scrollTo(id, anchor: .bottom) }
+            // A new route takes the focus a moment after it is in the list, so the scroll waits for that.
+            .onChange(of: focusedRoute) { _, id in
+                guard let id, id == list.last?.id else { return }
+                withMotion { proxy.scrollTo(id, anchor: .bottom) }
             }
         }
         .frame(maxHeight: .infinity)
@@ -167,7 +168,7 @@ private struct PlacedRoute: ViewModifier {
         content
             .background {
                 ZStack { if place.isHeld { HeldFill().transition(.opacity) } }
-                    .animation(.easeOut(duration: Design.Motion.fade), value: place.isHeld)
+                    .motion(.easeOut(duration: Design.Motion.fade), value: place.isHeld)
             }
             .offset(y: place.offset)
             .zIndex(place.isRaised ? 1 : 0)

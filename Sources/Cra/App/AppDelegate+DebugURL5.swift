@@ -595,14 +595,14 @@ extension AppDelegate {
         // settingsRows=<label>&find=<title>|<title>…: "settings rows <label>: <title>=shown|hidden, …", whether the open
         // Settings pane holds a row by that title (SettingsShownRows; SettingsGate hides rows, 10 Dec 2026).
         if let label = dict["settingsRows"] {
-            let titles = (dict["find"] ?? "").split(separator: "|").map(String.init)
+            let titles = (dict["find"]?.removingPercentEncoding ?? "").split(separator: "|").map(String.init)
             CraLog.note("settings rows \(label): " + titles.map { "\($0)=\(SettingsShownRows.contains($0) ? "shown" : "hidden")" }.joined(separator: ", "))
             return true
         }
         // settingsPictures=<label>&find=<title>|<title>…: "settings pictures <label>: <title>=picture|none|hidden", whether
         // each shown row of the open Settings page carries a picture (Victor, 11 Dec 2026).
         if let label = dict["settingsPictures"] {
-            let titles = (dict["find"] ?? "").split(separator: "|").map(String.init)
+            let titles = (dict["find"]?.removingPercentEncoding ?? "").split(separator: "|").map(String.init)
             CraLog.note("settings pictures \(label): " + titles.map {
                 "\($0)=\(!SettingsShownRows.contains($0) ? "hidden" : SettingsShownRows.hasPicture($0) ? "picture" : "none")"
             }.joined(separator: ", "))
@@ -757,7 +757,11 @@ extension AppDelegate {
                 // A second command can't: the command file is read every 0.15 s, so both can run before a frame (#1818).
                 if let s = dict["sample"].flatMap(Double.init) {
                     let start = CACurrentMediaTime()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + s) { [weak self] in
+                    // Strict: macOS puts an ordinary timer off while the app is in the background, as a test copy is, and on
+                    // GitHub's Macs the fold's reading came 145 ms late, after the fold.
+                    let timer = DispatchSource.makeTimerSource(flags: .strict, queue: .main)
+                    timer.schedule(deadline: .now() + s, leeway: .nanoseconds(0))
+                    let read: @MainActor () -> Void = { [weak self] in
                         let ms = Int(((CACurrentMediaTime() - start) * 1000).rounded())
                         let sidebar = self?.main.shell.sidebarHost as? SidebarView
                         // The text as the window server shows it, pictured first: "… title ink=… alpha=… lit=… at=<ms>ms"
@@ -775,6 +779,11 @@ extension AppDelegate {
                             }
                         }
                     }
+                    timer.setEventHandler {
+                        timer.cancel()
+                        MainActor.assumeIsolated(read)
+                    }
+                    timer.resume()
                 }
             }
             // nowPlaying=volumeAccess: drive the visible controls as VoiceOver does and read the player model after the action.
@@ -1042,6 +1051,40 @@ extension AppDelegate {
                 TestGesture.button(.leftMouseUp, at: p, in: w)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                     CraLog.note("press row \(label): released picks=\(ui.multiSelection.count) open=\(open())")
+                }
+            }
+            return true
+        }
+        // pressNewTabRow=<label>[&window=<n>]: hold a press on "+ New Tab" for 0.5 s, then let go, logging the command
+        // bar's state while held and on release ("press new tab row <label>: held bar=<0|1> mode=<…>" / "released …"),
+        // no screen needed (#3240). Arc keeps the bar open in editURL mode while holding and switches to newTab on release.
+        if let label = dict["pressNewTabRow"] {
+            let target = debugWindow(dict)
+            guard let row = ViewSnapshot.find("NewTabRowView", in: target.shell.sidebarHost.window) as? NewTabRowView,
+                  let w = row.window, w.isVisible else {
+                CraLog.note("press new tab row \(label): none")
+                return true
+            }
+            let p = row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil)
+            if dict["openFirstURL"] == "1", let first = self.mainWindows.first { first.openCommandBar(.editURL) }
+            let state = { "bar=\(target.commandBar.isOpen ? 1 : 0) mode=\(target.commandBar.mode == .newTab ? "newTab" : "editURL") panelKey=\(target.commandPanel.isKeyWindow ? 1 : 0)" }
+            let outside = dict["releaseOutside"] == "1"
+                ? NSPoint(x: w.frame.width * 0.7, y: w.frame.height * 0.5)
+                : p
+            let down = NSEvent.mouseEvent(with: .leftMouseDown, location: p, modifierFlags: [],
+                                          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                                          context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+            if dict["lostKeysFirst"] == "1", let first = self.mainWindows.first, let down { first.commandBarLostTheKeys(down) }
+            TestGesture.button(.leftMouseDown, at: p, in: w)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                CraLog.note("press new tab row \(label): held \(state())")
+                if outside != p { TestGesture.button(.leftMouseDragged, at: outside, in: w) }
+                TestGesture.button(.leftMouseUp, at: outside, in: w)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    let first = self.mainWindows.first.map { w in
+                        "bar=\(w.commandBar.isOpen ? 1 : 0) mode=\(w.commandBar.mode == .newTab ? "newTab" : "editURL")"
+                    } ?? "-"
+                    CraLog.note("press new tab row \(label): released \(state()) first=\(first)")
                 }
             }
             return true

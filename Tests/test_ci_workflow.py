@@ -74,6 +74,44 @@ def needs(*paths, arch_code=""):
     return {k: out[k] == "true" for k in ("app", "ios", "arch")}
 
 
+def release_commands():
+    """Every `gh release create` in scripts/ and the workflows, as (file, the whole command on one line)."""
+    found = []
+    for path in sorted([*ROOT.glob("scripts/**/*"), *ROOT.glob(".github/**/*")]):
+        if not path.is_file() or path.suffix not in (".sh", ".yml", ".yaml", ".py", ""):
+            continue
+        text = path.read_text(errors="replace").replace("\\\n", " ")
+        found += [(str(path.relative_to(ROOT)), line.strip()) for line in text.splitlines()
+                  if re.search(r"gh release create|[\"']release[\"'],\s*[\"']create[\"']", line)
+                  and not line.lstrip().startswith("#")]
+    return found
+
+
+class LatestReleaseTests(unittest.TestCase):
+    """Every installed Cra reads its update feed from releases/latest/download/appcast.xml, and the website and README
+    download from there. A release that isn't the Mac app must never become the latest one, or updates and downloads
+    stop for everyone."""
+
+    def test_only_the_mac_release_can_be_the_latest_one(self):
+        commands = release_commands()
+        self.assertIn(".github/workflows/release.yml", [f for f, _ in commands], "the Mac release is no longer found")
+        for file, command in commands:
+            if file == ".github/workflows/release.yml":
+                continue
+            with self.subTest(file=file):
+                self.assertIn("--prerelease", command)
+                self.assertIn("--latest=false", command)
+
+    def test_nothing_else_makes_a_release_the_latest(self):
+        for path in [*ROOT.glob("scripts/**/*.sh"), *ROOT.glob("scripts/**/*.py"), *ROOT.glob(".github/**/*.yml")]:
+            with self.subTest(file=str(path.relative_to(ROOT))):
+                self.assertNotRegex(path.read_text(errors="replace"), r"--latest(?!=false)\b|make_latest|action-gh-release")
+
+    def test_the_mac_release_workflow_starts_on_v_tags_alone(self):
+        release = (ROOT / ".github/workflows/release.yml").read_text()
+        self.assertRegex(release, r'tags: \["v\*"\]')
+
+
 class CIChangesTests(unittest.TestCase):
     """Which macOS jobs a push or pull request takes (18 Dec 2026: jobs ran 5-14 min but waited 10-50 for a runner,
     and every run took four). A job left out must be one that can't fail on the change."""
@@ -87,6 +125,10 @@ class CIChangesTests(unittest.TestCase):
 
     def test_the_iphone_app_alone_skips_the_mac_builds(self):
         self.assertEqual(needs("iOS/Cra/App.swift"), {"app": False, "ios": True, "arch": False})
+
+    def test_the_app_for_other_systems_builds_neither_the_mac_app_nor_the_iphone(self):
+        self.assertEqual(needs("desktop/src/main.rs"), {"app": False, "ios": False, "arch": False})
+        self.assertTrue(needs("desktop/src/main.rs", "Sources/Cra/App/main.swift")["app"], "a Mac change beside it still builds")
 
     def test_tests_and_text_build_nothing_but_still_run_tests(self):
         # The Tests job has no condition: it always runs.
@@ -371,6 +413,18 @@ class ReleaseDSYMTests(unittest.TestCase):
 
 
 class NightlyShardTests(unittest.TestCase):
+    def test_the_nightlys_macs_are_in_dark_mode_before_the_scenarios_run(self):
+        # On GitHub's Macs, in light mode, eleven scenarios with dark mode's colours never passed (31 Dec 2026).
+        nightly = (ROOT / ".github/workflows/nightly.yml").read_text()
+        dark = nightly.find("run: scripts/ci-dark-mode.sh")
+        self.assertGreater(dark, 0, "nothing puts the nightly's Macs in dark mode")
+        self.assertLess(dark, nightly.index("scripts/scenario.sh solid-spaces"))
+
+    def test_only_githubs_macs_are_put_in_dark_mode(self):
+        env = {**os.environ, "GITHUB_ACTIONS": ""}
+        run = subprocess.run([ROOT / "scripts/ci-dark-mode.sh"], env=env, capture_output=True, text=True)
+        self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
+
     def test_every_scenario_is_in_one_of_the_nightlys_jobs(self):
         # The job list and the n of k/n are written apart: a list of 4 with k/6 would leave a third of them out, unseen.
         nightly = (ROOT / ".github/workflows/nightly.yml").read_text()
@@ -395,6 +449,18 @@ class ScenarioLogsTests(unittest.TestCase):
             with tarfile.open(Path(folder) / "build/scenario-logs.tar.gz") as packed:
                 kept = packed.extractfile("scenarios/passkey/posts/passkey?got=from-extension")
                 self.assertEqual(kept.read(), b"kept")
+
+    def test_a_scenarios_own_copy_of_cra_is_left_out(self):
+        # Two scenarios run a copy of the app in their folder: a job's logs were 500 MB with it, 2 MB without (31 Dec 2026).
+        with tempfile.TemporaryDirectory() as folder:
+            scenario = Path(folder) / "build/scenarios/app-replaced"
+            (scenario / "app/Cra.app/Contents").mkdir(parents=True)
+            (scenario / "app/Cra.app/Contents/Info.plist").write_text("the app")
+            (scenario / "cra.log").write_text("kept")
+            subprocess.run([ROOT / "scripts/pack-scenario-logs.sh", folder], check=True, capture_output=True)
+            with tarfile.open(Path(folder) / "build/scenario-logs.tar.gz") as packed:
+                self.assertIn("scenarios/app-replaced/cra.log", packed.getnames())
+                self.assertEqual([n for n in packed.getnames() if "Cra.app" in n], [])
 
     def test_a_job_that_ran_no_scenario_has_nothing_to_pack(self):
         with tempfile.TemporaryDirectory() as folder:

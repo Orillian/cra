@@ -406,6 +406,13 @@ are the controls. Details and Arc's original are in `docs/arc-reverse-engineerin
   the ZIPs and feeds (the workflow uploads `dist/*` and includes patches in `SHA256SUMS.txt`).
   Set `CRA_DELTAS=0` to skip automatic downloads or supply `CRA_DELTA_PREV_APPS` with local app
   paths, one per line. Test with `scripts/test-appcast-deltas.sh`.
+- **A newer release while an update waits.** Sparkle looks for nothing newer once an update is downloaded, so a Cra
+  that wasn't restarted across two releases updated twice (30 Dec 2026). Cra reads the feed itself meanwhile (CraCore
+  `StagedUpdateRefresh`): every 8 hours, before the automatic restart, and when a person clicks the banner or Check for
+  Updates…. A newer release has the waiting one thrown away and is downloaded; after a click the updater window shows the
+  download and Cra restarts when it is done. Without an answer from the feed the waiting update is installed. A download
+  that fails is tried again after 1, 5, 15 and 60 minutes. Quitting installs what waits, without a look.
+  `scripts/test-update-newest.sh` runs it all with the vendored Sparkle in a stand-in app.
 - **Fetching Sparkle** takes a kernel lock (`lockf` on `vendor/.sparkle.lock`), so the test suites `scripts/test.sh`
   runs side by side don't replace the folder under each other, and a killed fetch leaves no lock behind
   (`scripts/test-fetch-sparkle.sh`).

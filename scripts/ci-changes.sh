@@ -1,7 +1,8 @@
 #!/bin/bash
 # Which macOS CI jobs a change needs (.github/workflows/ci.yml, job "changes"): reads the changed paths, one per line,
 # on stdin and prints app=, ios= and arch= true/false lines for $GITHUB_OUTPUT. Tested by Tests/test_ci_workflow.py.
-#   app   the Mac app: anything but tests, the iPhone app and text
+#   app   the Mac app: anything but tests, the iPhone app, desktop/ (the app for other systems, which the Mac build
+#         doesn't contain) and text
 #   ios   the iPhone app builds from iOS/, CraCore and the blocklist (iOS/Cra.xcodeproj)
 #   arch  what can build on one CPU and not the other: the engine, its bridge, the build scripts, the package, and
 #         a diff that adds or removes #if arch(x86_64|arm64) anywhere (the workflow passes such a file in $ARCH_CODE)
@@ -12,7 +13,7 @@ hasOther() { [ -n "$changed" ] && grep -qvE "$1" <<< "$changed"; }
 # CraCore's own tests build into neither app.
 hasIos() { [ -n "$changed" ] && grep -vE '^Packages/CraCore/Tests/' <<< "$changed" | grep -qE "$1"; }
 yn() { "$@" && echo true || echo false; }
-echo "app=$(yn hasOther '^(Tests/|Packages/CraCore/Tests/|iOS/|docs/|.*\.md$)')"
+echo "app=$(yn hasOther '^(Tests/|Packages/CraCore/Tests/|iOS/|desktop/|docs/|.*\.md$)')"
 echo "ios=$(yn hasIos '^(iOS/|Packages/CraCore/|resources/blocklist/|scripts/ios-weak-imports\.sh|scripts/check-weak-imports\.sh|scripts/ci-(changes|base)\.sh|\.github/workflows/ci\.yml)')"
 archAny() { [ -n "${ARCH_CODE:-}" ] || archPath; }
 archPath() { has '^(engine/|Sources/CraEngine/|scripts/build\.sh|scripts/fetch-engine\.sh|scripts/fetch-sparkle\.sh|scripts/ci-(changes|base)\.sh|Package\.swift|Package\.resolved|\.github/workflows/ci\.yml)'; }

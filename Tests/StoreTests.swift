@@ -165,6 +165,7 @@ enum StoreTests {
             { folderSystemSymbols() },
             { moveTabToSpace() },
             { pinnedTabKeepsItsPageWhenMoved() },
+            { blankFavoriteKeepsItsPage() },
             { moveTabUpAndDown() },
             { moveTabToFolder() },
             { moveFolderToSpace() },
@@ -219,6 +220,8 @@ enum StoreTests {
             { aGroupKeepsTheColorPicked() },
             { aCustomGroupColorIsKeptAndJoinsTheRecentColors() },
             { groupsStayInTodayOnCards() },
+            { todayOnlyTakesPinnedFoldersOffCards() },
+            { todayOnlyMakesGroupsOnlyInToday() },
             { aGroupSitsInsideAGroupInToday() },
             { aCommandClickGroupThatGetsAGroupStays() },
             { aCommandClickGroupGoesAgainAfterAnExtensionsGroup() },
@@ -5951,6 +5954,25 @@ enum StoreTests {
         expect(home() == "https://example.com/away", "from Today, pinning makes the page it is on its pinned page")
     }
 
+    // promise: #3237
+    /// A Favorite kept at about:blank is a page of its own: the first page loaded in it became the page it was saved at,
+    /// and about:blank was gone for good.
+    @MainActor
+    private static func blankFavoriteKeepsItsPage() {
+        let store = AppComposition(clock: ManualScheduler()).store
+        let space = store.space(store.focusedSpaceID)!
+        let tab = store.createTab(url: "about:blank")
+        expect(store.waitsForPage(tab.id), "a Today tab at about:blank takes the next page")
+        store.moveItem(tab.id, to: space.favoritesContainerID, index: nil)
+        expect(!store.waitsForPage(tab.id), "a Favorite at about:blank takes no page asked for in a new tab")
+        store.updateTab(tab.id, url: "https://example.com/away", title: "Away")
+        expect(store.item(tab.id)?.tab?.savedURL == "about:blank", "and stays saved at about:blank when a page loads in it")
+        let blank = store.createTab(url: "")
+        store.moveItem(blank.id, to: space.pinnedContainerID, index: nil)
+        store.updateTab(blank.id, url: "https://example.com/first", title: "First")
+        expect(store.item(blank.id)?.tab?.savedURL == "https://example.com/first", "a pinned tab with no address still takes its first page as home")
+    }
+
     // promise: #86
     /// Move Tab to Space N (#86) and the command bar's Move Tab to <space>, like Arc's "Move to
     /// Today in <space>": the tab goes to the top of the other space's Today, the window follows
@@ -8093,6 +8115,104 @@ enum StoreTests {
         expect(store.integrityProblems().isEmpty, "and the sidebar stays sound")
     }
 
+    // promise: #2536
+    /// Open folders on cards ▸ Cards in Today only: a group in Today is on cards, and a folder above the line isn't. A pinned folder
+    /// that moves to Today stays a group and comes on cards, and a group pinned goes off them, its tabs and its open
+    /// state kept both ways. With both switches on, moving is all it takes; with Cards in Today only off, both are on cards.
+    @MainActor
+    private static func todayOnlyTakesPinnedFoldersOffCards() {
+        let store = AppComposition(clock: ManualScheduler()).store
+        store.settings.folderCards = true
+        store.settings.folderCardsTodayOnly = true
+        defer { store.settings.folderCards = false; store.settings.folderCardsTodayOnly = false }
+        let sid = store.createSpace(title: "Today only", emoji: "🃏").id
+        guard let space = store.space(sid) else { return expect(false, "set up: the space Today only") }
+        let (today, pinned) = (space.todayContainerID, space.pinnedContainerID)
+        let folder = store.createFolder(named: "Recipes", in: pinned).id
+        let inner = store.createFolder(named: "Bread", in: folder).id
+        let page = store.createTab(url: "https://bread.example/today-only", in: sid, select: false, parent: inner, index: 0).id
+        store.setExpanded(folder, true)
+        let loose = store.createTab(url: "https://loose.example/today-only", in: sid, select: false).id
+        guard let group = store.newGroup(with: loose) else { return expect(false, "New Group with Tab makes a group in Today") }
+
+        expect(store.cards(for: group) && store.cards(for: loose) && store.cards(for: today), "a group in Today is on cards")
+        expect(!store.cards(for: folder) && !store.cards(for: inner) && !store.cards(for: page) && !store.cards(for: pinned),
+               "a pinned folder isn't, nor one inside it")
+
+        store.moveItem(folder, to: today, index: 0)
+        expect(store.item(folder)?.parentID == today && store.item(folder)?.children == [inner] && store.item(inner)?.children == [page],
+               "a pinned folder dropped in Today stays a group, with the folder inside it")
+        expect(store.cards(for: folder) && store.cards(for: inner), "and is on cards")
+        expect(store.isExpanded(folder), "open as it was")
+
+        store.moveItem(group, to: pinned, index: 0)
+        expect(store.item(group)?.parentID == pinned && store.item(group)?.children == [loose], "a group dropped in Pinned keeps its tab")
+        expect(!store.cards(for: group) && store.isExpanded(group), "and goes off cards, open as it was")
+
+        expect(store.pinGroup(folder) == folder && !store.cards(for: folder), "Pin takes a group off cards too")
+        store.unpinGroup(folder)
+        expect(store.item(folder)?.parentID == today && store.item(folder)?.children == [inner] && store.cards(for: folder),
+               "and Unpin brings it back on them, a group still")
+
+        guard let gone = store.newGroup(inSpace: sid) else { return expect(false, "set up: an empty group in Today") }
+        store.deleteFolder(gone)
+        expect(store.cards(for: gone), "a group just removed counts as Today's, so its extension hears it (EngineTabGroups)")
+
+        store.settings.folderCardsTodayOnly = false
+        expect(store.cards(for: group) && store.cards(for: folder), "with Cards in Today only off both sections are on cards")
+        store.settings.folderCards = false
+        store.settings.folderCardsTodayOnly = true
+        expect(!store.cards(for: group) && !store.cards(for: folder), "and with cards off none is, whatever Cards in Today only says")
+        store.moveItem(folder, to: pinned, index: 0)
+        store.moveItem(folder, to: today, index: 0)
+        expect(store.item(folder) == nil, "so a folder moved to Today unpacks, as Arc's does")
+        expect(store.integrityProblems().isEmpty, "and the sidebar stays sound")
+    }
+
+    // promise: #2536
+    /// Open folders on cards ▸ Cards in Today only: the commands that make a group make one in Today only, as a pinned folder is
+    /// Arc's: a pinned tab gets none, and picks with one in Today group there. A folder made above the line is New Folder
+    /// again. Close Group and ⌘W on a group's last tab work on Today's groups as before.
+    @MainActor
+    private static func todayOnlyMakesGroupsOnlyInToday() {
+        let store = AppComposition(clock: ManualScheduler()).store
+        store.settings.folderCards = true
+        store.settings.folderCardsTodayOnly = true
+        defer { store.settings.folderCards = false; store.settings.folderCardsTodayOnly = false }
+        let sid = store.createSpace(title: "Today only groups", emoji: "🗂️", focus: true).id
+        guard let space = store.space(sid) else { return expect(false, "set up: the space Today only groups") }
+        let (today, pinned) = (space.todayContainerID, space.pinnedContainerID)
+        func tab(_ name: String, pinned: Bool = false) -> UUID {
+            store.createTab(url: "https://\(name).example/today-only-groups", in: sid, pinned: pinned, select: false).id
+        }
+        let p0 = tab("p0", pinned: true), p1 = tab("p1", pinned: true), p2 = tab("p2", pinned: true)
+        let t0 = tab("t0"), t1 = tab("t1"), t2 = tab("t2")
+
+        expect(store.newGroupPlace(with: p0) == nil && store.newGroup(with: p0) == nil, "New Group with Tab makes none of a pinned tab")
+        expect(store.newGroupPlace(with: [p0, p1]) == nil, "nor of picks that are all pinned")
+        expect(store.newGroupPlace(with: [p2, t2])?.parent == today, "picks with one in Today group there")
+        let folder = store.createFolder(named: "Work", in: pinned).id
+        expect(store.newGroupPlace(inside: folder) == nil, "New Group goes into no pinned folder")
+        guard let group = store.newGroup(with: t0) else { return expect(false, "New Group with Tab makes a group in Today") }
+        expect(store.newGroupPlace(inside: group)?.parent == group && store.newGroupPlace(inSpace: sid)?.parent == today,
+               "New Group goes into a group in Today, and to the top of Today")
+
+        expect(store.createFolder(with: [p0]).title == "New Folder", "a folder made in Pinned is New Folder")
+        expect(store.createFolder(combining: p1, with: [p2])?.title == "New Folder", "one tab dropped on another too")
+        store.settings.folderCardsTodayOnly = false
+        expect(store.createFolder(with: [t2]).title == "New Group", "New Group with cards everywhere")
+        store.settings.folderCardsTodayOnly = true
+
+        expect(store.groupToClose(with: t0) == group, "Close Group closes a group in Today")
+        store.moveItem(t1, to: folder, index: 0)
+        expect(store.groupToClose(with: t1) == nil, "and never a pinned folder")
+        store.archiveTabClosedWithCommandW(t0)
+        expect(store.item(group) == nil, "⌘W on a group's last tab takes the group")
+        store.archiveTabClosedWithCommandW(t1)
+        expect(store.item(folder) != nil, "and leaves a pinned folder")
+        expect(store.integrityProblems().isEmpty, "and the sidebar stays sound")
+    }
+
     // promise: #1288
     /// Open folders on cards: Duplicate in a group's menu puts a copy of the group right below it, holding a copy of each
     /// tab and group in it, in order, each group open or closed as its original, and leaves the group as it was. The icon
@@ -9686,6 +9806,7 @@ enum StoreTests {
         syncKeepsGlassWhenAnOlderMacOmitsIt()
         syncCarriesOutPinsFromThePhone()
         syncCarriesOutRemovesAndNamesFromThePhone()
+        syncCarriesOutFolderChangesFromThePhone()
         syncPutsTabsLeftOnThePhoneInToday()
     }
 
@@ -10697,6 +10818,50 @@ enum StoreTests {
         let listed = (try? Data(contentsOf: bundle.appendingPathComponent(SettingsSync.manifestName)))
             .flatMap { try? decoder.decode(SyncManifest.self, from: $0) }?.phonePinsHandled ?? [:]
         expect(phone.requests.count == 3 && Set(listed.keys).isSuperset(of: phone.requests.map(\.id)), "the manifest lists all three, for the phone to drop")
+        expect(store.integrityProblems().isEmpty, "the sidebar is sound")
+    }
+
+    /// Rename…, Move to ▸ and Delete Folder on a folder in the iPhone's Spaces (X, @jst_tan 30 Dec 2026): the Mac does what
+    /// its own folder menu does, and lists them as handled.
+    @MainActor
+    private static func syncCarriesOutFolderChangesFromThePhone() {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("cra-sync-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let clock = ManualScheduler()
+        let store = SidebarStore(clock: clock)
+        let space = store.orderedSpaces[0]
+        let play = store.createSpace(title: "Play", emoji: "🎮", focus: false)
+        let docs = store.createFolder(named: "Docs", in: space.pinnedContainerID)
+        let page = store.createTab(url: "https://docs.example/", in: space.id, pinned: true, select: false)
+        store.moveItem(page.id, to: docs.id, index: nil)
+        let old = store.createFolder(named: "Old", in: space.pinnedContainerID)
+        let inner = store.createFolder(named: "Inner", in: old.id)
+        let first = store.createTab(url: "https://old.example/1", in: space.id, pinned: true, select: false)
+        let second = store.createTab(url: "https://old.example/2", in: space.id, pinned: true, select: false)
+        store.moveItem(first.id, to: old.id, index: nil)
+        store.moveItem(second.id, to: inner.id, index: nil)
+        let sync = SettingsSyncService(store: store, clock: clock, device: "Studio", deviceID: "studio")
+        expect(sync.enable(folder: folder) == .synced, "the Mac writes its bundle")
+        var phone = PhonePins()
+        phone.renameFolder(docs.id, to: "Papers", shown: "Docs", in: store.document, now: clock.now)
+        phone.moveFolder(docs.id, to: play.id, in: store.document, now: clock.now)
+        phone.remove(tabID: first.id, in: store.document, now: clock.now)
+        phone.deleteFolder(old.id, in: store.document, now: clock.now)
+        let bundle = folder.appendingPathComponent(SettingsSync.folderName)
+        let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
+        try? encoder.encode(phone).write(to: bundle.appendingPathComponent(PhonePins.fileName(device: "PHONE-1")))
+        clock.advance(by: 10)
+        sync.poll()
+        expect(store.item(docs.id)?.title == "Papers", "the folder has the phone's name")
+        expect(store.children(of: play.pinnedContainerID).last?.id == docs.id && store.spaceID(ofItem: page.id) == play.id,
+               "it is last in Play's pinned tabs, its tab with it")
+        expect(store.item(old.id) == nil && store.item(inner.id) == nil, "the deleted folder is gone, and the one in it")
+        expect(Set(store.archive.map(\.id)).isSuperset(of: [first.id, second.id]), "their tabs are in the Archive")
+        let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
+        let listed = (try? Data(contentsOf: bundle.appendingPathComponent(SettingsSync.manifestName)))
+            .flatMap { try? decoder.decode(SyncManifest.self, from: $0) }?.phonePinsHandled ?? [:]
+        expect(phone.requests.count == 4 && Set(listed.keys).isSuperset(of: phone.requests.map(\.id)), "the manifest lists all four")
         expect(store.integrityProblems().isEmpty, "the sidebar is sound")
     }
 
@@ -14481,9 +14646,18 @@ enum StoreTests {
         defer { store.remove(); waitForPersistenceWrites() }
 
         Perf.attach(nil)
-        var writes = 0
+        // Read below while the queue's thread may be writing: a plain `var` there is a data race (thread sanitizer,
+        // 31 Dec 2026).
+        final class Count: @unchecked Sendable {
+            private let lock = NSLock()
+            private var stored = 0
+            var value: Int { lock.withLock { stored } }
+            func add() { lock.withLock { stored += 1 } }
+        }
+        let counted = Count()
+        var writes: Int { counted.value }
         Perf.attach { fact in
-            if case .count(.fileSaved, let key, _, _) = fact, key == name { writes += 1 }
+            if case .count(.fileSaved, let key, _, _) = fact, key == name { counted.add() }
         }
         defer { Perf.attach(nil) }
 

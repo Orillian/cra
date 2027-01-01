@@ -941,7 +941,7 @@ private struct SettingsSearchTarget: ViewModifier {
             .background {
                 RoundedRectangle(cornerRadius: SettingsMetrics.cardCorner, style: .continuous)
                     .fill(Color.settingsAccent.opacity(lit ? 0.18 : 0))
-                    .animation(.easeOut(duration: lit ? 0.15 : 0.6), value: lit)
+                    .motion(.easeOut(duration: lit ? 0.15 : 0.6), value: lit)
             }
             .id(settingsSearchAnchor(title))
     }
@@ -968,7 +968,7 @@ struct SettingsScrollView<Content: View>: View {
         mount.finish()
         // After the pane has laid out its rows: a tab switch and the scroll come in one go otherwise.
         DispatchQueue.main.async {
-            withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(settingsSearchAnchor(highlight), anchor: .center) }
+            withMotion(.easeInOut(duration: 0.25)) { proxy.scrollTo(settingsSearchAnchor(highlight), anchor: .center) }
         }
     }
 }

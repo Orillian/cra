@@ -23,6 +23,9 @@ enum ChromiumHistorySwipe {
     private static let goSel = NSSelectorFromString("navigateInDirection:onWindow:")
     private static let viewSel = NSSelectorFromString("viewThatWantsHistoryOverlay")
 
+    /// What Chromium itself answers for the page's own history, without Cra's close of a link's tab.
+    private static var pageCanGo: (AnyObject, Int32) -> Bool = { _, _ in false }
+
     /// After Chromium is loaded (the delegate class is in its framework).
     static func install() {
         guard let cls = NSClassFromString("ChromeRenderWidgetHostViewMacDelegate"),
@@ -33,6 +36,7 @@ enum ChromiumHistorySwipe {
         }
         let canSel = canSel, goSel = goSel, backwards = backwards
         let originalCan = unsafeBitCast(method_getImplementation(can), to: CanIMP.self)
+        pageCanGo = { delegate, direction in originalCan(delegate, canSel, direction, nil) }
         let originalGo = unsafeBitCast(method_getImplementation(go), to: GoIMP.self)
         let canBlock: @convention(block) (AnyObject, Int32, NSWindow?) -> Bool = { delegate, direction, window in
             if MainActor.assumeIsolated({ belongsToFloatingSidebar(delegate) }) { return false }
@@ -84,6 +88,10 @@ enum ChromiumHistorySwipe {
             MainActor.assumeIsolated {
                 guard let owner = swiper.perform(delegate)?.takeUnretainedValue(),
                       let page = historyView(of: owner) else { return }
+                // Back with no page behind it can mean "close this tab". That stays Chromium's. Asked of the page, as
+                // Chromium just did: `browser.canGoBack` is from the last load, and the first click on a page that
+                // added its history by itself makes it reachable without one (#3109).
+                guard pageCanGo(owner, direction) else { return }
                 HistorySwipeMenu.begin(over: page, swiper: swiper, direction: direction == backwards ? .back : .forward)
             }
         }
@@ -93,15 +101,17 @@ enum ChromiumHistorySwipe {
                     return originalProcess(swiper, process, event)
                 }
                 let touches = event.touches(matching: .any, in: nil)
-                // AppKit can report the two lifts separately. The first ends the gesture.
-                let lifted = touches.contains { $0.phase == .ended }
-                let interrupted = touches.count > 2 || touches.contains { $0.phase == .cancelled || $0.phase == .began }
-                if lifted || interrupted || touches.count != 2 {
-                    swipe.finish(pick: lifted && !interrupted)
+                let step = swipe.contacts.read(count: touches.count, lifted: touches.contains { $0.phase == .ended },
+                                               landed: touches.contains { $0.phase == .began },
+                                               cancelled: touches.contains { $0.phase == .cancelled }, listOpen: swipe.isTracking)
+                if step != .follow {
+                    swipe.finish(pick: step == .lift)
                     return originalProcess(swiper, process, event)
                 }
+                // Their middle, as Chromium's averagePositionInTouchEvent takes it.
+                let share = 1 / CGFloat(touches.count)
                 let center = touches.reduce(CGPoint.zero) { point, touch in
-                    CGPoint(x: point.x + touch.normalizedPosition.x / 2, y: point.y + touch.normalizedPosition.y / 2)
+                    CGPoint(x: point.x + touch.normalizedPosition.x * share, y: point.y + touch.normalizedPosition.y * share)
                 }
                 if swipe.isTracking {
                     swipe.move(to: center)

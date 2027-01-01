@@ -76,6 +76,9 @@ final class SearchSheet: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     private var rowViews: [SuggestionRowView] = []
     /// The rows, scrolling up under the field (`MobileSuggestions.Scroll`).
     private let list = SuggestionListView()
+    /// The part of the sheet the rows show in: they go on under the field's rounded edge (`MobileSearchSheet.rowsWindow`).
+    private let listWindow = PassThroughView()
+    private let listWindowShape = CAShapeLayer()
     /// The suggestions' scroll view, which a drag down on the sheet takes over at its top (#623).
     var suggestionList: UIScrollView { list }
     /// What was typed: the query the rows are for, shown again when the list is back at the top.
@@ -236,10 +239,15 @@ final class SearchSheet: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         list.showsVerticalScrollIndicator = false
         list.alwaysBounceVertical = false
         list.decelerationRate = .fast
-        list.clipsToBounds = true
+        list.clipsToBounds = false
         list.delaysContentTouches = false
         list.accessibilityIdentifier = "suggestion-list"
-        addSubview(list)
+        // The field's upper half lies outside the window, where even-odd would show it.
+        listWindow.clipsToBounds = true
+        listWindowShape.fillRule = .evenOdd
+        listWindow.layer.mask = listWindowShape
+        listWindow.addSubview(list)
+        addSubview(listWindow)
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(rowHeld(_:)))
         hold.minimumPressDuration = 0.4
         list.addGestureRecognizer(hold)
@@ -382,7 +390,20 @@ final class SearchSheet: UIView, UITextFieldDelegate, UIScrollViewDelegate {
                 view.isHidden = true
             }
         }
+        poseRows()
     }
+    /// For the UI tests' screenshots: `-CraSuggestionsAt 31` leaves the typed text's list dragged up by as much, and
+    /// `-CraPressedSuggestion 1` leaves a finger on that row.
+    private func poseRows() {
+        guard !showsFavorites, rows.count > 1 else { return }
+        if let at = LaunchOptions.value("CraSuggestionsAt").flatMap(Double.init), list.contentOffset.y == 0 {
+            list.setContentOffset(CGPoint(x: 0, y: at), animated: false)
+        }
+        if let row = LaunchOptions.value("CraPressedSuggestion").flatMap(Int.init), rowViews.indices.contains(row) {
+            rowViews[row].isHighlighted = true
+        }
+    }
+
 
     /// The page a row's Remove takes away; nil for a row without one.
     private func removablePage(_ index: Int) -> String? {
@@ -979,8 +1000,17 @@ final class SearchSheet: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         let top = open.maxY + MobileSearchSheet.rowsTopGap
         // Clear of the closed Duo's status column, as the field is (#1926).
         let listFrame = MobileSearchSheet.listFrame(width: bounds.width, top: top, rows: rowsInView, sideInsets: sideInsets)
-        if list.frame != listFrame {
-            list.frame = listFrame
+        let window = MobileSearchSheet.rowsWindow(field: open, list: listFrame)
+        listWindow.frame = window
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let shape = UIBezierPath(rect: CGRect(origin: .zero, size: window.size))
+        shape.append(UIBezierPath(roundedRect: open.offsetBy(dx: -window.minX, dy: -window.minY), cornerRadius: open.height / 2))
+        listWindowShape.path = shape.cgPath
+        CATransaction.commit()
+        let listPlace = listFrame.offsetBy(dx: -window.minX, dy: -window.minY)
+        if list.frame != listPlace {
+            list.frame = listPlace
             showRows()
         }
         list.alpha = listOpenness
@@ -1230,6 +1260,8 @@ final class SuggestionRowView: UIControl, UIGestureRecognizerDelegate {
 
     /// The row's icon, text, chip and pin, which slide left as a favorite is swiped, uncovering its Remove.
     private let content = PassThroughView()
+    /// Behind the contents while the finger is on the row.
+    private let pressedFill = UIView()
     private let icon = UIImageView()
     private let label = UILabel()
     private let placeLabel = UILabel()
@@ -1263,6 +1295,11 @@ final class SuggestionRowView: UIControl, UIGestureRecognizerDelegate {
         icon.tintColor = Palette.glyph
         icon.contentMode = .center
         addSubview(content)
+        pressedFill.backgroundColor = Palette.pressedRowFill
+        pressedFill.layer.cornerRadius = MobileSearchSheet.pressedCornerRadius
+        pressedFill.isUserInteractionEnabled = false
+        pressedFill.alpha = 0
+        content.addSubview(pressedFill)
         content.addSubview(icon)
         label.lineBreakMode = .byTruncatingTail
         label.isUserInteractionEnabled = false
@@ -1366,6 +1403,7 @@ final class SuggestionRowView: UIControl, UIGestureRecognizerDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         content.bounds = CGRect(origin: .zero, size: bounds.size)
+        pressedFill.frame = MobileSearchSheet.pressedFill(row: bounds.size)
         layoutSwipe()
         // A favorite's site icon is 20 pt; a search row's glyph is centred in the same place.
         icon.frame = isSite ? CGRect(x: 28.8 - 10, y: bounds.midY - 10, width: 20, height: 20)
@@ -1390,7 +1428,14 @@ final class SuggestionRowView: UIControl, UIGestureRecognizerDelegate {
     }
 
     override var isHighlighted: Bool {
-        didSet { backgroundColor = isHighlighted && !isSwipeOpen ? Palette.barControlFill : .clear }
+        didSet {
+            let pressed = isHighlighted && !isSwipeOpen
+            guard pressed != (pressedFill.alpha > 0) else { return }
+            UIView.animate(withDuration: MobileSearchSheet.pressedFade, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+                self.pressedFill.alpha = pressed ? 1 : 0
+                self.content.transform = pressed ? CGAffineTransform(scaleX: MobileSearchSheet.pressedScale, y: MobileSearchSheet.pressedScale) : .identity
+            }
+        }
     }
 
     // MARK: Swiping a favorite open

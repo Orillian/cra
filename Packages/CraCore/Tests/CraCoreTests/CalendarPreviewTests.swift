@@ -33,6 +33,44 @@ struct CalendarPreviewTests {
         utc.date(from: DateComponents(year: 2026, month: 11, day: 8, hour: h, minute: m))!
     }
 
+    @Test(.bug("https://github.com/crabrowser/cra/issues/3291"))
+    func joinReadsTheAddressOfALinkInAnHTMLDescription() {
+        let address = "https://us02web.zoom.us/j/123?from=calendar&pwd=abc"
+        let literal = "https://zoom.us/j/123?one=1&amp;two=2"
+        let times = #""start":{"dateTime":"2027-01-01T09:00:00Z"},"end":{"dateTime":"2027-01-01T09:15:00Z"}"#
+        let json = """
+        {"items":[
+        {\(times),"description":"<a href='https://us02web.zoom.us/j/123?from=calendar&amp;pwd=abc'>Join</a>"},
+        {\(times),"description":"<a href='https://us02web.zoom.us/j/123?from=calendar&#38;pwd=abc'>Join</a>"},
+        {\(times),"description":"<a href='https://us02web.zoom.us/j/123?from=calendar&#x26;pwd=abc'>Join</a>"},
+        {\(times),"location":"\(literal)"},{\(times),"description":"\(literal)"},
+        {\(times),"description":"<a href='https://zoom.us/j/123?one=1&amp;amp;two=2'>Join</a>"},
+        {\(times),"description":"Join <\(literal)>"},
+        {\(times),"description":"Ask <host@example.org> about \(literal)"},
+        {\(times),"description":"<div>https://us02web.zoom.us/j/123?from=calendar&amp;pwd=abc</div>"}
+        ]}
+        """
+        guard case let .events(events) = CalendarPreview.parse(json) else {
+            Issue.record("Expected a calendar response")
+            return
+        }
+        #expect(events.compactMap(\.meetingURL) == [address, address, address, literal, literal, literal, literal, literal, address])
+    }
+
+    /// Zoom's invitation puts a line break right after the address: it went into the password, and Join opened a broken link.
+    @Test(.bug("https://github.com/crabrowser/cra/issues/3291"), arguments: ["<br>", "<br/>", "<BR />"])
+    func aLineBreakEndsTheAddressOfACall(lineBreak: String) {
+        let json = """
+        {"items":[{"start":{"dateTime":"2027-01-01T09:00:00Z"},"end":{"dateTime":"2027-01-01T09:15:00Z"},
+        "description":"Join Zoom Meeting\(lineBreak)https://us02web.zoom.us/j/123?pwd=a.1\(lineBreak)\(lineBreak)Meeting ID: 123"}]}
+        """
+        guard case let .events(events) = CalendarPreview.parse(json) else {
+            Issue.record("Expected a calendar response")
+            return
+        }
+        #expect(events.map(\.meetingURL) == ["https://us02web.zoom.us/j/123?pwd=a.1"])
+    }
+
     /// The answer Google gave the embed's client on 8 Nov 2026 (one Meet event), trimmed.
     static let answer = """
     {"items":[{"summary":"Cra preview test","start":{"dateTime":"2026-11-08T09:10:00+01:00"},"end":{"dateTime":"2026-11-08T09:30:00+01:00"},
@@ -151,6 +189,26 @@ struct CalendarPreviewTests {
         #expect(placed[3].height == 18, "a five-minute event keeps a readable height")
     }
 
+    /// The days the clocks change in Los Angeles (asahasrabuddhe, #3231): a 3 PM event is at the 3 PM label, not an hour
+    /// off, and so is the line for the time now.
+    @Test(.bug("https://github.com/crabrowser/cra/issues/3231"), arguments: [(2027, 3, 14), (2027, 11, 7), (2027, 6, 1)])
+    func anEventStaysAtItsHourWhenTheClocksChange(year: Int, month: Int, day: Int) throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        func at(_ hour: Int, _ minute: Int = 0) throws -> Date {
+            try #require(calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute)))
+        }
+        let early = CalendarPreview.Event(title: "Early", start: try at(0, 30), end: try at(1))
+        let call = CalendarPreview.Event(title: "Call", start: try at(15), end: try at(16, 30))
+        let late = CalendarPreview.Event(title: "Late", start: try at(23), end: try at(23).addingTimeInterval(7200))
+        let placed = CalendarPreview.layout([late, call, early], day: try at(12), calendar: calendar, hourHeight: 42)
+        #expect(placed.map(\.top) == [21, 15 * 42, 23 * 42])
+        #expect(placed.map(\.height) == [21, 63, 42], "the last one ends with the day")
+        #expect(CalendarPreview.rows(to: try at(15, 45), day: try at(12), calendar: calendar) == 15.75)
+        let before = CalendarPreview.rows(to: try at(0).addingTimeInterval(-60), day: try at(12), calendar: calendar)
+        #expect(before == 0)
+    }
+
     static let meeting = CalendarPreview.Event(title: "Standup", start: at(9), end: at(9, 15), meetingURL: "https://meet.google.com/x")
 
     /// Arc's default is Two Minutes Before; the link stays until the meeting ends.
@@ -164,6 +222,35 @@ struct CalendarPreviewTests {
         #expect(CalendarPreview.meetingToJoin(in: events, now: Self.at(9, 15), timing: .tenMinutes) == nil)
         #expect(CalendarPreview.meetingToJoin(in: events, now: Self.at(9), timing: .never) == nil)
         #expect(CalendarPreview.meetingToJoin(in: events, now: Self.at(9), timing: .twoMinutes, dismissed: [CalendarPreview.key(Self.meeting)]) == nil)
+    }
+
+    @Test(.bug("https://github.com/crabrowser/cra/issues/3290"))
+    func dismissingACallLeavesAnotherWithTheSameTitleAndStart() {
+        var first = Self.meeting, second = Self.meeting
+        first.link = "https://calendar.google.com/calendar/event?eid=first"
+        second.link = "https://calendar.google.com/calendar/event?eid=second"
+        second.meetingURL = "https://meet.google.com/another"
+        let now = Self.at(9)
+        #expect(CalendarPreview.meetingToJoin(in: [first, second], now: now, timing: .onStart,
+                                             dismissed: [CalendarPreview.key(first)]) == second)
+        var refreshed = first
+        refreshed.title = "Renamed"
+        #expect(CalendarPreview.key(refreshed) == CalendarPreview.key(first))
+        var next = first
+        next.start = Self.at(10)
+        #expect(CalendarPreview.key(next) != CalendarPreview.key(first))
+        first.link = nil
+        second.link = nil
+        #expect(CalendarPreview.key(first) != CalendarPreview.key(second))
+    }
+
+    /// Invited on a work and a private account, with a calendar favorite for each: one call, dismissed once.
+    @Test(.bug("https://github.com/crabrowser/cra/issues/3290"))
+    func aCallOnTwoCalendarsIsDismissedOnBoth() {
+        var work = Self.meeting, home = Self.meeting
+        work.link = "https://www.google.com/calendar/event?eid=abc-work"
+        home.link = "https://www.google.com/calendar/event?eid=abc-home"
+        #expect(CalendarPreview.meetingToJoin(in: [home], now: Self.at(9), timing: .onStart, dismissed: [CalendarPreview.key(work)]) == nil)
     }
 
     @Test func theJoinCommandTakesTheCallOnNowElseTheNextToday() {

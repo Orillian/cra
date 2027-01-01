@@ -1946,7 +1946,7 @@ final class SidebarURLPill: NSView, NSTextFieldDelegate {
         let wasGlass = !glass.isHidden
         let slide = window == nil || isHiddenOrHasHiddenAncestor || field != nil ? nil
             : SidebarAddressField.slide(from: shownReads, to: reads,
-                                        reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+                                        reduceMotion: ReduceMotion.isOn)
         shownReads = reads
         label.stringValue = reads.text
         label.font = .systemFont(ofSize: 13, weight: reads.textIsMedium ? .medium : .regular)
@@ -2750,7 +2750,8 @@ final class SpaceDockView: NSView {
         let canBoost = ["http", "https"].contains(url?.scheme?.lowercased() ?? "") && url?.host != nil
         let canSplit = selected.map { store.paneTabIDs(for: $0).count < store.splitPaneLimit } ?? false
         // On Open folders on cards New Group, an empty group at the top of Today, with no folder glyph, as no group shows one.
-        let cards = store.settings.folderCards
+        // With Cards in Today only it is Arc's New Folder, in Pinned.
+        let cards = store.settings.cards(inToday: false)
         let entries: [(String, String, SidebarCreationSymbol, Bool)] = [
             ("newSpace", L10n.tr("New Space"), .space, true),
             ("newFolder", L10n.lookup(TabGroupEdits.commandName("newFolder", name: L10n.key("New Folder"), cards: cards)), cards ? .group : .folder, true),

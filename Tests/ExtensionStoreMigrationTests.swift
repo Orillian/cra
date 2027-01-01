@@ -339,6 +339,61 @@ enum ExtensionStoreMigrationTests {
         }
     }
 
+    /// An extension imported from another browser is the store's install in each profile that has opened since, and still
+    /// the imported copy in the others. Cra took it for a copy then, so a new container never got it: the toolbar had
+    /// Bitwarden there, but its popup ran in the profile and saw no page.
+    // promise: #3172
+    static func aContainerGetsAnExtensionSomeProfilesStillLoadAsACopy() throws {
+        let container = "Container \(UUID().uuidString)"
+        try run("store-install-beside-a-copy") { install in
+            try install.installStoreCopy()
+            try install.writeSettings(install.settings())
+            try install.writeSettings([install.id: ["location": 8, "path": install.copy.path]],
+                                      in: AppPaths.chromiumCache.appendingPathComponent("Profile 1", isDirectory: true))
+            check(ExtensionStore.loadList().profiles == "Profile 1", "Default has the store's install, Profile 1 still loads the copy")
+            let store = ExtensionStore()
+            check(store.entries.count == 1 && store.entries.first?.managedByChrome == false, "it is listed once, as the copy")
+            check(store.containerWanted.has == [install.id], "a container gets it from the store: \(store.containerWanted.has)")
+            check(store.entries.first?.storeInstall == install.destination,
+                  "asked for with the manifest of the store's install, not the older copy's: \(String(describing: store.entries.first?.storeInstall))")
+
+            // The next launch: a container that has the store's install must not load the copy over it.
+            let folder = AppPaths.chromiumCache.appendingPathComponent(container, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            check(ExtensionStore.loadList().profiles == "\(container)|Profile 1", "one without it loads the copy")
+            let inContainer = folder.appendingPathComponent("Extensions/\(install.id)/1.0_0", isDirectory: true)
+            try FileManager.default.createDirectory(at: inContainer.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: fixture, to: inContainer)
+            try install.writeSettings(install.settings(), in: folder)
+            check(ExtensionStore.loadList().profiles == "Profile 1", "one with it keeps the store's: \(ExtensionStore.loadList().profiles ?? "every profile")")
+        }
+
+        // A profile deleted before it moved to the store's install: it kept the copy for good, so Settings took the
+        // extension for a copy, and new containers never got it. One made by an import that hasn't opened yet still waits.
+        try run("copy-of-a-deleted-profile") { install in
+            try install.installStoreCopy()
+            try install.writeSettings(install.settings())
+            let scopes = AppPaths.file("extension-profiles.json")
+            try JSONSerialization.data(withJSONObject: [install.id: ["Default", "Profile deleted", "Profile new"]]).write(to: scopes)
+            check(ExtensionStore.loadList(knownProfiles: ["Default", "Profile new"]).profiles == "Profile new",
+                  "a deleted profile leaves the list, one not opened yet keeps its copy: \(ExtensionStore.loadProfiles().folders)")
+            check(ExtensionStore.loadList(profileIsFree: false, knownProfiles: ["Default"]).paths == [install.copy.path],
+                  "another Cra that owns the folder keeps its copy")
+            check(ExtensionStore.loadList(knownProfiles: ["Default"]).paths.isEmpty, "the last one waiting deleted too: nothing loads the copy")
+            check(!FileManager.default.fileExists(atPath: install.copy.path), "so it goes")
+            let store = ExtensionStore()
+            check(store.entries.count == 1 && store.entries.first?.managedByChrome == true && store.entries.first?.source == .webStore,
+                  "and Settings has the store's install, which it can share")
+        }
+
+        // A copy no profile has from the store: nothing to install, as before.
+        try run("only-a-copy") { install in
+            try install.writeSettings([install.id: ["location": 8, "path": install.copy.path]])
+            let store = ExtensionStore()
+            check(store.entries.count == 1 && store.containerWanted.has.isEmpty, "only a copy: the containers load its folder")
+        }
+    }
+
     /// chrome://newtab opens Cra's home page only where no extension that's turned on has a new tab page of its own
     /// (Discussion #1653, #2008): not one turned off, and not one of another profile.
     // promise: #1653
@@ -679,6 +734,40 @@ enum ExtensionStoreMigrationTests {
         }
     }
 
+    // promise: #3172
+    static func aContainerReplacesAnImportedCopyAfterItGoes() throws {
+        let box = TabContainer.starters()[1].directoryName
+        let previous = ExtensionStore.profileFoldersSource
+        defer { ExtensionStore.profileFoldersSource = previous }
+        ExtensionStore.profileFoldersSource = { ["Default", box] }
+        try run("container-after-store-migration") { install in
+            let folder = AppPaths.chromiumCache.appendingPathComponent(box, isDirectory: true)
+            let copy = [install.id: ["location": 8, "path": install.copy.path] as [String: Any]]
+            try install.installStoreCopy()
+            try install.writeSettings(install.settings())
+            try install.writeSettings(copy, in: folder)
+            try install.liveSettings(copy, profile: box)
+            CraEngineRuntime.installs = []
+
+            // Default has migrated, but the container still runs the copy until the next launch.
+            let store = ExtensionStore()
+            check(CraEngineRuntime.installs.isEmpty, "a running copy still serves the container")
+            check(store.containerRecord.installed[box] == [install.id], "the copy was counted in the container")
+
+            // Chromium keeps the command-line entry even after Cra retires the copy.
+            check(ExtensionStore.loadList().paths.isEmpty, "no profile still needs the copy")
+            let restarted = ExtensionStore()
+            restarted.reconcileContainer(box)
+            check(CraEngineRuntime.installs.map(\.id) == [install.id] && CraEngineRuntime.installs.map(\.profile) == [folder.path],
+                  "the container asks for the store install once despite its old entry")
+            check(ExtensionStore.loadContainerRecord().isEmpty, "the missing copy no longer counts as installed")
+
+            try install.liveSettings(install.settings(), profile: box)
+            restarted.reload()
+            check(ExtensionStore.loadContainerRecord().installed[box] == [install.id], "the store install counts again")
+        }
+    }
+
     /// A tab container's folder (one for every space) has the profiles' Web Store extensions, switched as there and using
     /// a profile's data, and loses one no profile has any more that Cra put there (Macstein23, Discord 15 Dec 2026:
     /// 1Password in a container).
@@ -838,10 +927,12 @@ enum ExtensionStoreMigrationTests {
         try uBlockOriginIsShared()
         try uBlockOriginShareChangesDuringDownload()
         try containerExtensions()
+        try aContainerReplacesAnImportedCopyAfterItGoes()
         try removedCopiesStayRemoved()
         try removedCopyWithEmptyEntry()
         try newTabPageReplacedPerProfile()
         try externalInstallsAreListed()
+        try aContainerGetsAnExtensionSomeProfilesStillLoadAsACopy()
         try pinnedComeOnlyFromAnImportedBrowser()
 
         try run("live-reload") { install in

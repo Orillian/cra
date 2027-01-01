@@ -396,7 +396,7 @@ extension NSView {
     /// The address button and each enabled Boost share the same twinkle, centred in their own bounds.
     @discardableResult
     func addBoostSparks(color: NSColor) -> [CAShapeLayer] {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let layer else { return [] }
+        guard !ReduceMotion.isOn, let layer else { return [] }
         let middle = SiteControlsGlyph.box / 2
         let steps = 120
         let times = (0...steps).map { Double($0) / Double(steps) * BoostSparks.period }
@@ -2893,6 +2893,21 @@ final class TabRowView: SidebarRowView, ArcTooltipTarget, NSTextFieldDelegate {
         return "\(closeButton.debugSymbol) \"\(kind.help)\""
     }
 
+    /// Scenarios (cra://debug?rowCloses=…&press=): the row hovered and its close button clicked.
+    func debugPressClose() {
+        list?.debugHover(self)
+        rebuildAccessories()
+        closeButton.action()
+    }
+
+    /// Scenarios (cra://debug?rowTitle=…&icon=1|0): the pointer on the row's icon, or on its middle; then the line under
+    /// the title.
+    func debugPointAtIcon(_ on: Bool) -> String {
+        list?.debugHover(self)
+        hoverMoved(to: NSPoint(x: on ? iconRegion.midX : bounds.midX, y: bounds.midY))
+        return shownSubtitle ?? "-"
+    }
+
     private func rebuildAccessories() {
         guard let m = model, list != nil else { return }
         let id = m.id
@@ -3159,6 +3174,16 @@ final class TabRowView: SidebarRowView, ArcTooltipTarget, NSTextFieldDelegate {
         list.ui.iconWentBack = nil
         list.ui.tabBeforePress = list.store.selectedTabID(window: list.ui.windowID)
         list.clickTab(m.id, event: event, clickCount: clickCount)
+        return true
+    }
+
+    /// VoiceOver's press opens the tab, as a plain click on its name does; the keys VoiceOver holds down for it pick nothing.
+    /// macOS 26 gives a row that only takes clicks no press of its own.
+    override func accessibilityPerformPress() -> Bool {
+        guard let m = model, !m.editing, let list else { return false }
+        list.ui.iconWentBack = nil
+        list.ui.tabBeforePress = list.store.selectedTabID(window: list.ui.windowID)
+        list.clickTab(m.id, flags: [], clickCount: 1)
         return true
     }
 
@@ -3588,6 +3613,13 @@ final class FolderRowView: SidebarRowView, NSTextFieldDelegate {
 
     override var isEditingTitle: Bool { model?.editing == true || renameField != nil }
     override func dragItemID(at point: NSPoint) -> UUID? { model?.editing == true ? nil : model?.id }
+
+    /// VoiceOver's press opens or closes the folder, as a click on its glyph does (TabRowView has why).
+    override func accessibilityPerformPress() -> Bool {
+        guard let m = model, !m.editing, let list else { return false }
+        list.store.setExpanded(m.id, FolderPeek.clickOpens(expanded: list.store.isExpanded(m.id, window: list.ui.windowID)), window: list.ui.windowID)
+        return true
+    }
 
     // A click opens or closes the folder at once. A double-click on the name renames it and puts the
     // folder back as the first click found it (ToggleRowClick); on the glyph every click toggles,
@@ -4667,9 +4699,31 @@ final class NewTabRowView: SidebarRowView {
         preview.frame = NSRect(x: x - SidebarText.inset, y: label.frame.maxY, width: w, height: ph)
     }
 
+    /// Whether the release in progress reached `click`.
+    private var clicked = false
+
+    override func mouseUp(with event: NSEvent) {
+        clicked = false
+        super.mouseUp(with: event)
+        // A press dragged off the row clears SidebarRowView.press and never reaches click: the bar was kept open on
+        // the press, so the release gives it the keys back (#3240). After a click the bar is what the click made it.
+        if !clicked { list?.actions.newTabPressCancelled() }
+    }
+
     override func click(_ event: NSEvent, at point: NSPoint, clickCount: Int) {
+        clicked = true
+        open(pasting: event.modifierFlags.contains(.command))
+    }
+
+    /// VoiceOver's press does what the row's name says. macOS 26 gives a row that only takes clicks no press of its own (#3240).
+    override func accessibilityPerformPress() -> Bool {
+        open(pasting: true)
+        return true
+    }
+
+    private func open(pasting: Bool) {
         // Read on the click: the user asked for the paste, so macOS lets it through or asks once.
-        if paste != nil, event.modifierFlags.contains(.command), let text = ClipboardPaste.read() {
+        if paste != nil, pasting, let text = ClipboardPaste.read() {
             show(nil)
             list?.actions.openTyped(text)
         } else {

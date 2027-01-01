@@ -5,5 +5,6 @@
 set -euo pipefail
 cd "${1:-$(dirname "$0")/..}"
 [ -d build/scenarios ] || { echo "no scenario logs to keep"; exit 0; }
-tar -czf build/scenario-logs.tar.gz -C build scenarios
+# A scenario's own copy of the app (app/Cra.app) is the build the jobs share, 250 MB of it packed.
+tar -czf build/scenario-logs.tar.gz --exclude 'app/Cra.app' -C build scenarios
 echo "scenario logs: $(du -h build/scenario-logs.tar.gz | cut -f1)"
