@@ -2,6 +2,27 @@ import CraCore
 import Testing
 
 struct BookmarkHTMLTests {
+    @Test(.bug("https://github.com/crabrowser/cra/issues/3260"))
+    func aTermWithAttributesStillStartsAFolderOrBookmark() {
+        let html = """
+            <dt class='bar' title="A > B"><H3 PERSONAL_TOOLBAR_FOLDER="true">Work</H3>
+            <DL><p>
+            <DT id=first><A HREF="https://docs.test/one">One</A>
+            <DT data-href="other" title='>'>
+                <a href=https://docs.test/two>Two</a>
+            <DTextra><A HREF="https://docs.test/extra">Not a term</A>
+            <DT><A HREF="https://docs.test/three">Three</A>
+            </DL>
+            """
+        #expect(BookmarkHTML.entries(in: html) == [
+            .folder("Work", toolbar: true),
+            .bookmark("One", url: "https://docs.test/one"),
+            .bookmark("Two", url: "https://docs.test/two"),
+            .bookmark("Three", url: "https://docs.test/three"),
+            .endFolder,
+        ])
+    }
+
     @Test func unquotedValuesKeepTheToolbarAndItsLinks() {
         let html = """
             <DT><H3 PERSONAL_TOOLBAR_FOLDER=true>Bar</H3>
@@ -35,6 +56,35 @@ struct BookmarkHTMLTests {
             .bookmark("One", url: "https://example.com/a?x=1&amp;y=2"),
             .bookmark("Two", url: "https://example.com/b"),
             .endFolder,
+        ])
+    }
+
+    @Test(.bug("https://github.com/crabrowser/cra/issues/3261"))
+    func commentsCannotAddLinksOrCloseTheFolder() {
+        let html = """
+            <DT><H3>Work</H3><DL>
+            <!-- <DT><A HREF="https://old.test/">Old</A>
+            </DL><DT><H3>Retired</H3> -->
+            <DT><A HREF="https://docs.test/" TITLE="<!-- text -->">Docs</A>
+            <!-- </DL> -->
+            <DT><A HREF="https://news.test/">News</A>
+            </DL>
+            """
+        #expect(BookmarkHTML.entries(in: html) == [
+            .folder("Work", toolbar: false),
+            .bookmark("Docs", url: "https://docs.test/"),
+            .bookmark("News", url: "https://news.test/"),
+            .endFolder,
+        ])
+    }
+
+    /// Where a page ends a comment: a short or misspelt one doesn't take the links after it.
+    @Test(arguments: ["<!-->", "<!--->", "<!-- old --!>", "<!---->"])
+    func aCommentEndsWhereAPageEndsIt(_ comment: String) {
+        let html = #"<DT><A HREF="https://one.test/">One</A>"# + comment + #"<DT><A HREF="https://two.test/">Two</A>"#
+        #expect(BookmarkHTML.entries(in: html) == [
+            .bookmark("One", url: "https://one.test/"),
+            .bookmark("Two", url: "https://two.test/"),
         ])
     }
 
