@@ -232,7 +232,24 @@ final class SpaceListView: NSView, NSDraggingSource {
     }
     private var laidOutWidth: CGFloat = -1
     private var inLayout = false
-    private weak var hovered: SidebarRowView?
+    /// Watches the keys for the row under the pointer, whichever it is.
+    private var modifierMonitor: Any?
+    private weak var hovered: SidebarRowView? {
+        didSet {
+            guard hovered !== oldValue else { return }
+            oldValue?.modifiers = []
+            hovered?.modifiers = NSEvent.modifierFlags
+            if hovered != nil, modifierMonitor == nil {
+                modifierMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+                    self?.hovered?.modifiers = event.modifierFlags
+                    return event
+                }
+            } else if hovered == nil, let monitor = modifierMonitor {
+                NSEvent.removeMonitor(monitor)
+                modifierMonitor = nil
+            }
+        }
+    }
     private weak var tipTarget: (any ArcTooltipTarget)?
     /// While the list scrolls, rows slide under the pointer: no tips until it has rested.
     private var scrolling = false
@@ -647,6 +664,7 @@ final class SpaceListView: NSView, NSDraggingSource {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if window == nil { hovered?.isHovered = false; hovered = nil }
         windowObservers.forEach(NotificationCenter.default.removeObserver)
         windowObservers = []
         catchUp()
@@ -1254,6 +1272,8 @@ final class SpaceListView: NSView, NSDraggingSource {
         synced = true
         if let h = hovered, h.superview == nil || gone.contains(h) { hovered = nil }
         refreshHover()
+        // What is open changed: a tab ⌥ could join may be the open one now, or its split full.
+        hovered?.updateSplitButton()
         TabHoverCardController.shared.refresh(in: self)
         scrollToRenaming()
         if wasSynced { glideSelection(motion: layoutMotion, glow: b.glow) }
@@ -2899,6 +2919,8 @@ final class SpaceListView: NSView, NSDraggingSource {
             tabPreviewHover(target)
             tabHoverCard(target)
         }
+        // A key let go in another app (⌘⇥) sends no flagsChanged here. A scenario's keys aren't the keyboard's.
+        if !HitchMonitor.background { target?.modifiers = NSEvent.modifierFlags }
         target?.hoverMoved(to: local)
         // A pinned tab with a Previews card shows the card instead of its name, as a favorite does; so does a tab with
         // Dia's card, while it is up or on its way.
@@ -2994,6 +3016,20 @@ final class SpaceListView: NSView, NSDraggingSource {
         return sequence(first: hit, next: \.superview).lazy.compactMap { ($0 as? TabRowView)?.model?.id ?? ($0 as? FavoriteTileView)?.itemID }.first
     }
 
+    /// The open tab ⌥ puts `id` beside, or `id`'s split: in the same space, with a page. Nil where there is none.
+    func splitPartner(for id: UUID) -> UUID? {
+        guard let open = store.selectedTabID(window: ui.windowID), open != id, store.item(open)?.isEmptyTab == false,
+              store.spaceID(ofItem: id) == store.focusedSpaceID(window: ui.windowID) else { return nil }
+        return open
+    }
+
+    func openInSplit(_ id: UUID) {
+        CraLog.note("sidebar option-click: open in split view")
+        ui.clearPicks(anchor: id)
+        if ui.keyboardFocusID != nil { ui.keyboardFocusID = nil }
+        actions.performAction("openInSplit:\(id.uuidString)")
+    }
+
     func clickTab(_ id: UUID, event: NSEvent, clickCount: Int) { clickTab(id, flags: event.modifierFlags, clickCount: clickCount) }
 
     func clickTab(_ id: UUID, flags: NSEvent.ModifierFlags, clickCount: Int) {
@@ -3005,8 +3041,7 @@ final class SpaceListView: NSView, NSDraggingSource {
         }
 
         let open = store.selectedTabID(window: ui.windowID)
-        // What the tab menu's Open in Split View needs (SidebarMenus.tab): a tab with a page open in this space.
-        let canSplit = open.map { store.item($0)?.isEmptyTab == false && store.spaceID(ofItem: id) == store.focusedSpaceID(window: ui.windowID) } ?? false
+        let canSplit = flags.contains(.option) && splitPartner(for: id) != nil
         switch SidebarRowPress.tabClick(command: flags.contains(.command), shift: flags.contains(.shift), option: flags.contains(.option),
                                         clickCount: clickCount, isOpen: id == open, canSplit: canSplit) {
         case .pick(let range):
@@ -3015,10 +3050,7 @@ final class SpaceListView: NSView, NSDraggingSource {
             CraLog.note("sidebar double-click: rename")
             ui.renamingID = id
         case .openInSplit:
-            CraLog.note("sidebar option-click: open in split view")
-            ui.clearPicks(anchor: id)
-            if ui.keyboardFocusID != nil { ui.keyboardFocusID = nil }
-            actions.performAction("openInSplit:\(id.uuidString)")
+            openInSplit(id)
         case .select:
             ui.clearPicks(anchor: id)
             if ui.keyboardFocusID != nil { ui.keyboardFocusID = nil }
