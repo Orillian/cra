@@ -24,9 +24,10 @@ public enum PasteAndGo {
         guard let text else { return nil }
         // Repeated spaces and nonbreaking spaces can name a different file or page (#3287).
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A sentence copied off a page has nonbreaking spaces too: it is an address only if it would be one with plain spaces.
         let keepSpaces = trimmed.contains(where: \.isWhitespace)
             && !trimmed.contains(where: { $0.isNewline || $0 == "\t" })
-            && TypedURL.looksLikeURL(trimmed)
+            && TypedURL.looksLikeURL(String(trimmed.map { $0.isWhitespace ? " " : $0 }))
         let line = keepSpaces ? trimmed : text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         return line.isEmpty || line.count > 2048 ? nil : line
     }

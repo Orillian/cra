@@ -1,4 +1,5 @@
 import CraCore
+import Foundation
 import Testing
 
 /// ⌥⌘V opens the clipboard as a new tab, or pastes while you type (#610).
@@ -11,6 +12,15 @@ struct PasteAndGoTests {
         #expect(PasteAndGo.line("best\u{A0}pizza") == "best pizza")
         #expect(PasteAndGo.line("/tmp/A\u{202F}\nB") == "/tmp/A B")
         #expect(PasteAndGo.line("/tmp/A\tB") == "/tmp/A B")
+    }
+
+    /// Text copied off a page often has nonbreaking spaces. It was searched for, and still is (#3287).
+    @Test(.bug("https://github.com/crabrowser/cra/issues/3287"), arguments: ["https://example.com is down", "about: us", "view-source: of a page"])
+    func aSentenceWithNonbreakingSpacesIsStillSearchedFor(_ sentence: String) throws {
+        for space in ["\u{A0}", "\u{202F}", "\u{3000}"] {
+            let line = try #require(PasteAndGo.line(sentence.replacingOccurrences(of: " ", with: space)))
+            #expect(line == sentence && !TypedURL.looksLikeURL(line))
+        }
     }
 
     @Test(arguments: ["/tmp/A  B.pdf", "file:///tmp/A  B.pdf", "https://example.org/a  b?q=c  d"])
