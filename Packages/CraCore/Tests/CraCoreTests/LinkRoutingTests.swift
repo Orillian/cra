@@ -27,6 +27,24 @@ struct LinkRoutingTests {
         #expect(LinkRoute(match: style, text: text).matches(url) == matches)
     }
 
+    @Test(.bug("https://github.com/crabrowser/cra/issues/3282"))
+    func anAddressInTheQueryIsNotTheRoutesScheme() {
+        let text = "work.example/login?next=https://shop.example/cart"
+        let shop = "https://shop.example/cart"
+        let page = "https://www.work.example/login"
+        let host = LinkRoute(match: .host, text: text)
+        #expect(host.matches("https://work.example:8443/inbox"))
+        #expect(!host.matches(shop))
+        let equal = LinkRoute(match: .equals, text: text)
+        #expect(equal.matches(page))
+        #expect(!equal.matches(shop))
+        let contains = LinkRoute(match: .contains, text: text)
+        #expect(contains.matches("https://" + text))
+        #expect(!contains.matches(shop))
+        #expect(LinkRoute(match: .contains, text: "next=https://shop.example/cart").matches("https://" + text))
+        #expect(!LinkRoute(match: .host, text: "ftp://work.example/").matches(page))
+    }
+
     @Test func firstMatchWinsElseTheDefault() {
         let work = UUID()
         var settings = AppSettings()
