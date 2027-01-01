@@ -236,9 +236,7 @@ final class SpaceListView: NSView, NSDraggingSource {
     private var modifierMonitor: Any?
     private weak var hovered: SidebarRowView? {
         didSet {
-            guard hovered !== oldValue else { return }
-            oldValue?.modifiers = []
-            hovered?.modifiers = NSEvent.modifierFlags
+            // First: a row freed while it was hovered leaves nil here without a didSet, and setting nil then changes nothing.
             if hovered != nil, modifierMonitor == nil {
                 modifierMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
                     self?.hovered?.modifiers = event.modifierFlags
@@ -248,6 +246,9 @@ final class SpaceListView: NSView, NSDraggingSource {
                 NSEvent.removeMonitor(monitor)
                 modifierMonitor = nil
             }
+            guard hovered !== oldValue else { return }
+            oldValue?.modifiers = []
+            hovered?.modifiers = NSEvent.modifierFlags
         }
     }
     private weak var tipTarget: (any ArcTooltipTarget)?
