@@ -12,6 +12,8 @@ struct SyncSection: View {
     @State private var importing: (URL, SyncBundleSummary)?
     @State private var notice: String?
     @State private var showsDetails = false
+    private enum PreferenceChoice: Equatable { case copy, resume }
+    @State private var preferenceChoice: PreferenceChoice?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) { content }
@@ -30,6 +32,20 @@ struct SyncSection: View {
                 Button(L10n.tr("Cancel"), role: .cancel) {}
             } message: {
                 if let (_, s) = importing { Text(L10n.tr("\(Self.describe(s)) Importing replaces this Mac’s sidebar, settings and shortcuts, and adds its easels without removing any of this Mac’s.")) }
+            }
+            .alert(L10n.tr("Copy synced preferences to this Mac?"),
+                   isPresented: Binding(get: { preferenceChoice != nil }, set: { if !$0 { preferenceChoice = nil } })) {
+                Button(L10n.tr("Copy Preferences")) {
+                    let result = preferenceChoice == .resume
+                        ? sync.setAutomaticPreferenceSync(true) : sync.syncPreferencesNow()
+                    notice = result ?? L10n.tr("Synced preferences copied to this Mac.")
+                    preferenceChoice = nil
+                }
+                Button(L10n.tr("Cancel"), role: .cancel) { preferenceChoice = nil }
+            } message: {
+                Text(preferenceChoice == .resume
+                     ? L10n.tr("This replaces the app preferences on this Mac with the latest downloaded ones and resumes automatic preference sync. Spaces and tabs are not changed by this action.")
+                     : L10n.tr("This replaces the app preferences on this Mac with the latest downloaded ones. Automatic preference sync stays off; subsequent changes stay on this Mac."))
             }
     }
 
@@ -82,6 +98,21 @@ struct SyncSection: View {
                 }
             }
             if sync.location != nil {
+                SettingsCardDivider()
+                SettingsPlainRow("Sync preferences automatically",
+                                 detail: "Turn off to keep app preferences, like the sidebar position, different on each Mac. Spaces, tabs, shortcuts and easels still sync.",
+                                 trailing: {
+                    Toggle(L10n.tr("Sync preferences automatically"), isOn: Binding(get: { sync.automaticallySyncsPreferences }, set: { on in
+                        if on { preferenceChoice = .resume } else { notice = sync.setAutomaticPreferenceSync(false) }
+                    }))
+                    .settingsSwitch().labelsHidden()
+                    .disabled(!sync.canChangePreferenceSync)
+                }) {
+                    if !sync.automaticallySyncsPreferences {
+                        Button(L10n.tr("Sync Preferences Now…")) { preferenceChoice = .copy }
+                            .disabled(!sync.canChangePreferenceSync)
+                    }
+                }
                 SettingsCardDivider()
                 SettingsCardRow {
                     Text(status).font(.system(size: 13)).foregroundStyle(sync.error == nil ? .secondary : Color.red)

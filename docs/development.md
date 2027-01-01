@@ -68,7 +68,16 @@ Settings ▸ General ▸ Sync keeps `sidebar.json`, `settings.json` (minus each 
 (`Documents/Cra` in the app's iCloud Documents container; docs/release.md says how the signed
 build gets the entitlement) or through a folder a file provider syncs: `SettingsSyncService`
 writes them with a `manifest.json` into a `Cra` folder there and applies a newer bundle another
-Mac wrote (`SettingsSync` in CraCore decides). A file still downloading is waited for; files
+Mac wrote (`SettingsSync` in CraCore decides). **Sync preferences automatically** is on by default.
+Turning it off on one Mac keeps its app preferences local while spaces, tabs, keybindings and
+easels still sync. Its `sync.json` holds the exact preferences bytes of the last verified shared
+bundle; a write of sidebar data never replaces the shared settings file in this mode. If that
+file is missing or changing, the write waits for a complete bundle rather than restoring local
+preferences. **Sync Preferences Now…** copies the last downloaded shared preferences to this Mac
+once, preserving device-local fields and keeping automatic preference sync off. Turning the
+switch on again copies the shared preferences first, so local overrides are not silently published.
+Export still exports this Mac's preferences; Import still applies the explicitly chosen bundle.
+A file still downloading is waited for; files
 from different writes (hashes that don't match the manifest, #378) are waited for one to two
 minutes (`SyncMixWait`), then the Mac writes a whole bundle again; a file the manifest names that
 is gone with no placeholder is put right the same way, after one minute on the Mac that wrote the
