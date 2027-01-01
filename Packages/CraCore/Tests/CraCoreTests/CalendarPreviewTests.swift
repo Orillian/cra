@@ -57,6 +57,20 @@ struct CalendarPreviewTests {
         #expect(events.compactMap(\.meetingURL) == [address, address, address, literal, literal, literal, literal, literal, address])
     }
 
+    /// Zoom's invitation puts a line break right after the address: it went into the password, and Join opened a broken link.
+    @Test(.bug("https://github.com/crabrowser/cra/issues/3291"), arguments: ["<br>", "<br/>", "<BR />"])
+    func aLineBreakEndsTheAddressOfACall(lineBreak: String) {
+        let json = """
+        {"items":[{"start":{"dateTime":"2027-01-01T09:00:00Z"},"end":{"dateTime":"2027-01-01T09:15:00Z"},
+        "description":"Join Zoom Meeting\(lineBreak)https://us02web.zoom.us/j/123?pwd=a.1\(lineBreak)\(lineBreak)Meeting ID: 123"}]}
+        """
+        guard case let .events(events) = CalendarPreview.parse(json) else {
+            Issue.record("Expected a calendar response")
+            return
+        }
+        #expect(events.map(\.meetingURL) == ["https://us02web.zoom.us/j/123?pwd=a.1"])
+    }
+
     /// The answer Google gave the embed's client on 8 Nov 2026 (one Meet event), trimmed.
     static let answer = """
     {"items":[{"summary":"Cra preview test","start":{"dateTime":"2026-11-08T09:10:00+01:00"},"end":{"dateTime":"2026-11-08T09:30:00+01:00"},
