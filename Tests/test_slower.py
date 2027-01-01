@@ -70,6 +70,15 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(slower.report.late(film([8.33] * 40)), 0)
         self.assertGreater(slower.report.late(film([8.33] * 20 + [50] + [8.33] * 19)), 9)
         self.assertGreater(slower.report.late(film([16.7] * 20)), 45)
+
+    def test_pictures_that_come_on_time_and_show_no_movement_are_a_standstill(self):
+        # macOS hands over a picture every 8 ms while the movement in it waits 42 ms for the app, five times.
+        smooth = [[i * 8.33, i / 40, 0] for i in range(41)]
+        waits = [[i * 8.33, (i // 5) * 5 / 40, 0] for i in range(41)]
+        self.assertEqual(slower.report.late({"frames": smooth}), 0)
+        self.assertGreater(slower.report.late({"frames": waits}), 70)
+        # A movement off the straight way (a list scrolling past itself) shows in the third number alone.
+        self.assertEqual(slower.report.late({"frames": [[t, 0.5 if 0 < p < 1 else p, i % 3 / 9] for i, (t, p, _) in enumerate(smooth)]}), 0)
         self.assertIsNone(slower.report.late({"frames": [[0, 1, 0]]}))
 
     def test_the_slow_end_of_a_spring_is_no_late_frame(self):

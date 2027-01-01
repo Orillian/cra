@@ -37,12 +37,15 @@ def held(path):
 
 def late(film):
     """Of a film's movement, the share (%) that waited for a picture that came late; None where nothing moved."""
-    at = [f[0] for f in film["frames"]]
+    frames = film["frames"]
     # The end of a spring moves too little for a picture a frame, so it counts to where 97 % of the way is behind it.
-    end = next((i for i, f in enumerate(film["frames"]) if f[1] >= 0.97), len(at) - 1)
-    if end < 3 or at[end] <= 0:
+    end = next((i for i, f in enumerate(frames) if f[1] >= 0.97), len(frames) - 1)
+    if end < 3 or frames[end][0] <= 0:
         return None
-    return 100 * sum(gap - FRAME for a, b in zip(at[:end], at[1:end + 1]) if (gap := b - a) > FRAME * 1.5) / at[end]
+    # macOS hands over pictures on time that show no movement, so only one that got further than the one before counts:
+    # a main thread held 35 ms out of every 60 was not to be seen in the pictures' own times.
+    at = [frames[0][0]] + [b[0] for a, b in zip(frames[:end], frames[1:end + 1]) if a[1:] != b[1:]]
+    return 100 * sum(gap - FRAME for a, b in zip(at, at[1:]) if (gap := b - a) > FRAME * 1.5) / frames[end][0]
 
 
 # What fp.swift gives of each process, in its order.

@@ -34,7 +34,7 @@ What a round measures, each part a mode of `bench.sh`:
 | `latency` | tab switch, new tab |
 | `idle` | memory at 1, 10 and 20 tabs and back at one; CPU, wakeups, energy and disk writes while nothing happens |
 | `actions` | a sidebar of 500 tabs in five spaces: start, memory, and for switching space, hiding the sidebar, the command bar, typing in it, scrolling the sidebar, opening and closing a tab the time each holds the main thread and its CPU time |
-| `feel` | the same sidebar filmed from another process: from the command to the first change on screen, and the share of each movement that waited for a late frame |
+| `feel` | the same sidebar filmed from another process: from the command to the first change on screen, and the share of each movement that waited for a late frame (a picture that shows no movement counts as none) |
 | `pages` | a page's own work (rows made, sorted, laid out), and 720p video at 60 frames a second: frames shown, CPU, energy |
 | `soak` | memory left behind by each round of ordinary use |
 
