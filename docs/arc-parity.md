@@ -153,6 +153,13 @@ Cra's own, not in Arc: while ⌘ is held, the − that a hovered pinned tab's ro
 archives the tab, as Remove Pin does; let go, it is the − again, and a click without ⌘ keeps the tab pinned as before
 (`SidebarClose.tab`, scenario pinned-row-close-command).
 
+Cra's own, not in Arc (#3255, Victor 1 Jan 2027): while ⌥ is held, the ✕ of a hovered tab that can go beside the open page
+is "Open in Split View", the mirror of Arc's separate button, and a click on it does what ⌥-clicking the row does.
+⌥-clicking a page in a Today split in the background, side by side and with no name of its own, puts the open page on
+that split's left while there is room; any other split is opened as by a plain click. ⌥-clicking a page's name in the
+open split takes it out, as ⌥ on its ✕ does. A tab that can't join keeps its ✕, which closes it
+(`SidebarRowPress.canPrependTab`, scenarios sidebar-option-join and sidebar-option-close).
+
 Cra's own, not in Arc (GitHub #999, after Dia 1.58.1's "⌘-clicking links creates tab groups", Victor 30 Nov 2026):
 Settings ▸ Links ▸ "Group links you ⌘-click", off by default. A link ⌘-clicked (or middle-clicked) in a loose Today tab
 makes an open folder "Group N" in that tab's place with the tab and then the link's in it; further links from a tab in
