@@ -123,9 +123,10 @@ public struct LinkRoute: Codable, Identifiable, Equatable {
         }
     }
 
-    /// A route without a scheme can still contain a whole address in its query (#3282).
+    /// A route without a scheme can still contain a whole address in its query (#3282). Any scheme may be typed as
+    /// `*://` or left out before the `://`.
     private static func schemePrefix(_ text: String) -> Range<String.Index>? {
-        text.range(of: #"^[a-zA-Z][a-zA-Z0-9+.\-]*://"#, options: .regularExpression)
+        text.range(of: #"^[a-zA-Z0-9+.*\-]*://"#, options: .regularExpression)
     }
 
     private static func normalized(_ url: String) -> String {

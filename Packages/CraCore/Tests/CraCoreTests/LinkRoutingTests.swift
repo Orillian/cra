@@ -45,6 +45,15 @@ struct LinkRoutingTests {
         #expect(!LinkRoute(match: .host, text: "ftp://work.example/").matches(page))
     }
 
+    /// What matched before #3282 still does: a wildcard for the scheme, as in an extension's patterns, or none of it.
+    @Test(.bug("https://github.com/crabrowser/cra/issues/3282"), arguments: ["*://github.com/crabrowser", "http*://github.com/crabrowser", "://github.com/crabrowser"])
+    func aRouteMayNameAnyScheme(text: String) {
+        for style in [LinkMatchStyle.contains, .equals] {
+            #expect(LinkRoute(match: style, text: text).matches("https://www.github.com/crabrowser"))
+            #expect(!LinkRoute(match: style, text: text).matches("https://github.com/other"))
+        }
+    }
+
     @Test func firstMatchWinsElseTheDefault() {
         let work = UUID()
         var settings = AppSettings()
