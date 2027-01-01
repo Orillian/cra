@@ -22,7 +22,12 @@ public enum NewTabPage {
     public static func address(typed: String) -> String {
         let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !text.contains(" ") else { return chromeNewTab }
-        let withScheme = text.contains("://") || text.hasPrefix("about:") ? text : "https://" + text
+        let withScheme: String
+        if text.range(of: "about:", options: [.anchored, .caseInsensitive]) != nil {
+            withScheme = TypedURL.fromInput(text)
+        } else {
+            withScheme = text.contains("://") ? text : "https://" + text
+        }
         guard let url = URL(string: withScheme), url.scheme != nil else { return chromeNewTab }
         return url.absoluteString
     }
