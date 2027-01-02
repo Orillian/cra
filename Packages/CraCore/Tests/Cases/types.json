@@ -966,7 +966,7 @@
   "PlayerCall": {"source": "PlayerCall.swift", "struct": {"microphoneOn": "Bool", "cameraOn": "Bool", "canToggleMicrophone": "Bool", "canToggleCamera": "Bool"}, "made from": [["microphoneOn", "Bool"], ["cameraOn", "Bool"], ["canToggleMicrophone", "Bool"], ["canToggleCamera", "Bool"]]},
   "PlayerCall.Button": {"source": "PlayerCall.swift", "enum": {"microphone": null, "camera": null}},
   "PlayerCall.CardChange": {"source": "PlayerCall.swift", "enum": {"none": null, "make": null, "remove": null}},
-  "PlayerCardSession": {"source": "PlayerCardSession.swift", "struct": {"controllable": "Bool", "playing": "Bool"}, "made from": []},
+  "PlayerCardSession": {"source": "PlayerCardSession.swift", "struct": {"controllable": "Bool", "playing": "Bool", "cardPlays": "Bool"}, "made from": []},
   "PlayerCardSession.Change": {"source": "PlayerCardSession.swift", "enum": {"none": null, "show": [["playing", "Bool"]], "removeLater": null}},
   "PlayerCardSession.State": {"source": "PlayerCardSession.swift", "enum": {"inactive": null, "active": null, "ducking": null, "suspended": null}},
   "PlayerToggle.Op": {"source": "PlayerToggle.swift", "enum": {"play": null, "pause": null}},

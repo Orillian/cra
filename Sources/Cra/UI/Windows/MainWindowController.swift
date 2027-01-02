@@ -1266,11 +1266,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
             ExtensionSidePanelController.route(request, tab: tab, app: app)
         }
         browsers.nowPlaying = sidebarUI.nowPlaying
+        sidebarUI.nowPlaying.peekFace = { [weak self] id in
+            self?.peeks.first { $0.pageID == id }.map { ($0.state.title, $0.favicon) }
+        }
         sidebarUI.nowPlaying.perform = { [weak self] id, action in
             guard let self else { return }
             switch action {
             case .show:
-                store.selectTab(id, window: windowID)
+                // A Peek comes back with its tab (#3323).
+                store.selectTab(peeks.first { $0.pageID == id }.map { $0.peekSourceTab ?? id } ?? id, window: windowID)
                 window?.makeKeyAndOrderFront(nil)
             case .toggleMute:
                 let muted = !(store.item(id)?.tab?.muted ?? false)

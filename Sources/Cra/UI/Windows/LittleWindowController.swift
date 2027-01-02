@@ -271,8 +271,16 @@ final class LittleWindowController: NSWindowController, NSWindowDelegate, @preco
     /// The page's sound as it starts or stops (the speaker's audible state holds 2 s), for Pause
     /// All Media's check that the page went quiet.
     var soundPlaying = false
+    /// The page's media session, for the sidebar player's card of the tab it becomes (#3323).
+    var playerCard = PlayerCardSession()
     /// Another tab is on screen: the Peek is out of sight, its page alive, until its tab is back.
-    var isParked = false { didSet { if isParked != oldValue { peekParent?.syncPeekAddress() } } }
+    var isParked = false {
+        didSet {
+            guard isParked != oldValue else { return }
+            peekParent?.syncPeekAddress()
+            peekParent?.browsers.setPeek(pageID, onScreen: !isParked)
+        }
+    }
     var dim: PeekDimPanel?
     /// The Peek's Close is the red Confirm pill, waiting for a second close (#425).
     var closeHold: PeekCloseHold?
@@ -1257,11 +1265,12 @@ final class LittleWindowController: NSWindowController, NSWindowDelegate, @preco
         page.handToUser()
         let asked = takePermissionRequests()
         browser = nil
+        peekParent?.browsers.forgetPeek(pageID)
         let fullscreen = pageFullscreen
         // The page arrives styled: the tab keeps what was put on it rather than running its boost's script again.
         destination.browsers.adopt(page, for: tab, style: pageStyle,
                                    toolbarColor: stripColor.isRead ? stripColor.hex : nil,
-                                   backgroundColor: pageBackground)
+                                   backgroundColor: pageBackground, playerCard: playerCard)
         // What it asked for and nobody answered, its tab asks, once the move is done (as BrowserManager.handOffPermissions).
         if !asked.isEmpty {
             DispatchQueue.main.async {

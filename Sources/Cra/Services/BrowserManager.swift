@@ -239,6 +239,17 @@ final class TabRuntime {
     }
 }
 
+extension PlayerCardSession.State {
+    init(_ state: CraMediaSessionState) {
+        switch state {
+        case .active: self = .active
+        case .ducking: self = .ducking
+        case .suspended: self = .suspended
+        default: self = .inactive
+        }
+    }
+}
+
 @MainActor
 protocol BrowserManagerDelegate: AnyObject {
     func browserManagerDidUpdate(_ tabID: UUID)
@@ -420,6 +431,8 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
     private var pictureInPictureReturnGeneration = 0
     /// The window's sidebar player (Arc's "now playing"), fed with this manager's pages.
     var nowPlaying: NowPlaying?
+    /// The pages of this window's Peeks that played, by the Peek's page id, for the player's cards (#3323).
+    private(set) var peekPages: [UUID: TabRuntime] = [:]
     /// The island player's next read of what its cards play (scheduleMediaPoll).
     private var mediaPoll: ScheduledWork?
     /// A tab's page closed (the tab closed or went to sleep), with what Chromium kept for it.
@@ -743,6 +756,20 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
         transferDownloadSource(rt.browser, tab: rt.tabID)
         rt.browser.delegate = self
         add(rt)
+        takeCard(rt)
+    }
+
+    /// A page that arrives playing (a Peek or Little Window made a tab, a tab from another window) is listed for the
+    /// sidebar player at once: its media session started before this window listened, and says nothing more until it
+    /// changes, so the tab had no card until its video was paused and played again (#3323).
+    private func takeCard(_ rt: TabRuntime) {
+        guard let np = nowPlaying else { return }
+        let id = rt.tabID, browser = rt.browser
+        if browser.isCapturingMedia { return followCall(id, capturing: true) }
+        let plays = browser.reportsMediaSession ? rt.playerCard.cardPlays : browser.isAudible && !browser.hasUncontrollableSound
+        guard plays, !np.entries.contains(where: { $0.id == id }) else { return }
+        np.entries.append(.init(id: id, playing: true))
+        refreshMediaControls(id)
     }
 
     /// An explicit handoff also updates the tab from the page the source window was showing.
@@ -754,10 +781,11 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
 
     /// Take over a live browser from elsewhere (a Little Window being promoted
     /// to a tab): it keeps its history, scroll position and page state. `style`: what the Little Window put on the
-    /// page, kept so its boost's script doesn't run again; the theme data becomes the tab's space's.
+    /// page, kept so its boost's script doesn't run again; the theme data becomes the tab's space's. `playerCard`: the
+    /// page's media session as the Little Window heard it (#3323).
     @discardableResult
     func adopt(_ browser: CraBrowser, for tabID: UUID, from origin: String = "a Little Window's", style: PageStyle? = nil, toolbarColor: String? = nil,
-               backgroundColor: String? = nil) -> TabRuntime {
+               backgroundColor: String? = nil, playerCard: PlayerCardSession = PlayerCardSession()) -> TabRuntime {
         transferDownloadSource(browser, tab: tabID)
         if let host = browser.hostWindow, let parent = host.parent { parent.removeChildWindow(host) }
         browser.containerView.removeFromSuperview()
@@ -782,6 +810,8 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
             }
         }
         rt.videoDocumentReady = browser.isCreated
+        rt.playerCard = playerCard
+        takeCard(rt)
         log(tabID, "takes over \(origin) page")
         store.updateTab(tabID, url: browser.currentURL, title: browser.currentTitle)
         return rt
@@ -2678,14 +2708,10 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
     /// media controls do. A ding or Web Audio leaves it as it is (PlayerCardSession).
     func browser(_ browser: CraBrowser, didChangeMediaSessionState state: CraMediaSessionState, controllable: Bool) {
         guard let id = tabID(of: browser), let rt = runtimes[id] else { return }
-        let session: PlayerCardSession.State
-        switch state {
-        case .active: session = .active
-        case .ducking: session = .ducking
-        case .suspended: session = .suspended
-        default: session = .inactive
-        }
-        let change = rt.playerCard.update(session, controllable: controllable)
+        changeCard(id, rt, rt.playerCard.update(.init(state), controllable: controllable))
+    }
+
+    private func changeCard(_ id: UUID, _ rt: TabRuntime, _ change: PlayerCardSession.Change) {
         guard let np = nowPlaying else { return }
         switch change {
         case .none:
@@ -2711,13 +2737,43 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
             guard np.entries.contains(where: { $0.id == id }), rt.playerCardRemoval == nil else { return }
             np.update(id) { $0.playing = false }
             rt.playerCardRemoval = clock.after(PlayerCardSession.endedDelay) { [weak self, weak rt] in
-                guard let self, let rt, self.runtimes[id] === rt else { return }
+                guard let self, let rt, self.mediaPage(id) === rt else { return }
                 rt.playerCardRemoval = nil
                 self.nowPlaying?.remove(id)
-                self.delegate?.browserManagerDidUpdate(id)
+                if self.runtimes[id] != nil { self.delegate?.browserManagerDidUpdate(id) }
             }
         }
-        delegate?.browserManagerDidUpdate(id)
+        if runtimes[id] != nil { delegate?.browserManagerDidUpdate(id) }
+    }
+
+    // MARK: A Peek's page in the player (#3323)
+
+    /// The page a card stands for: a tab's, or a Peek's under the id of its page (LittleWindowController.pageID).
+    private func mediaPage(_ id: UUID) -> TabRuntime? { runtimes[id] ?? peekPages[id] }
+
+    /// A Peek of this window played, paused or ended. It is listed as a tab is, so it has a card once its tab is left
+    /// with it playing: it waits out of sight with its sound on, and nothing in the window said so.
+    func peek(_ id: UUID, page browser: CraBrowser, onScreen: Bool, changed change: PlayerCardSession.Change) {
+        if let known = peekPages[id], known.browser !== browser { forgetPeek(id) }
+        let rt = peekPages[id] ?? TabRuntime(tabID: id, browser: browser)
+        peekPages[id] = rt
+        setPeek(id, onScreen: onScreen)
+        changeCard(id, rt, change)
+    }
+
+    /// The Peek is in sight, or waits for its tab.
+    func setPeek(_ id: UUID, onScreen: Bool) {
+        guard peekPages[id] != nil, let np = nowPlaying, np.peeksOnScreen.contains(id) != onScreen else { return }
+        if onScreen { np.peeksOnScreen.insert(id) } else { np.peeksOnScreen.remove(id) }
+    }
+
+    /// The Peek closed, or its page became a tab.
+    func forgetPeek(_ id: UUID) {
+        guard let rt = peekPages.removeValue(forKey: id) else { return }
+        rt.playerCardRemoval?.cancel()
+        rt.playerCardRemoval = nil
+        nowPlaying?.remove(id)
+        nowPlaying?.peeksOnScreen.remove(id)
     }
 
     // MARK: Now playing
@@ -2738,7 +2794,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
         case .setVolume(let v):
             nowPlaying?.update(id) { $0.volume = v }
             let js = "(v => { if (window.__cra) window.__cra.volume = v; document.querySelectorAll('video,audio').forEach(m => m.volume = v); })(\(max(0, min(1, v))))"
-            runtimes[id]?.browser.evaluate(inIsolatedWorld: PageScript.world, params: Self.evaluateParams(js, userGesture: false)) { _, _ in }
+            mediaPage(id)?.browser.evaluate(inIsolatedWorld: PageScript.world, params: Self.evaluateParams(js, userGesture: false)) { _, _ in }
             return
         case .skip(let seconds): return seekMedia(id, by: seconds, to: nil)
         case .seek(let seconds): return seekMedia(id, by: 0, to: seconds)
@@ -2753,7 +2809,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
             return
         case .toggleMute, .show: return
         }
-        guard let rt = runtimes[id] else { nowPlaying?.remove(id); return }
+        guard let rt = mediaPage(id) else { nowPlaying?.remove(id); return }
         // Play/pause reads the page first, then decides with the card (PlayerToggle): Spotify and
         // SoundCloud play outside the document, so no element of theirs says they play (#1188).
         if op == "toggle" {
@@ -2761,7 +2817,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
             let script = rt.browser is WebKitBrowser ? PlayerToggle.webKitScript : PlayerToggle.script
             rt.browser.evaluate(inIsolatedWorld: PageScript.world, params: Self.evaluateParams(script, userGesture: false)) { [weak self, weak rt] result, _ in
                 DispatchQueue.main.async {
-                    guard let self, let rt, self.runtimes[id] === rt else { return }
+                    guard let self, let rt, self.mediaPage(id) === rt else { return }
                     let op = PlayerToggle.op(page: Self.stringResult(result), cardPlaying: cardPlaying).rawValue
                     if rt.browser is WebKitBrowser { self.performWebKitNowPlaying(id, rt, op) } else { self.performChromiumNowPlaying(id, rt, op) }
                 }
@@ -2898,7 +2954,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
     func systemDidWake() {
         guard let np = nowPlaying else { return }
         for entry in np.entries {
-            guard let rt = runtimes[entry.id], !rt.discarded else { np.remove(entry.id); continue }
+            guard let rt = mediaPage(entry.id), !rt.discarded else { np.remove(entry.id); continue }
             let audible = rt.isAudible
             np.update(entry.id) { $0.playing = audible }
             if audible { refreshMediaControls(entry.id) }
@@ -2907,7 +2963,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
 
     /// Which track buttons the page answers (media session handlers), and whether it has a video.
     private func refreshMediaControls(_ id: UUID) {
-        guard let browser = runtimes[id]?.browser else { return }
+        guard let browser = mediaPage(id)?.browser else { return }
         refreshMediaInfo(id)
         let webKit = browser is WebKitBrowser
         let js = """
@@ -2917,8 +2973,10 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
         browser.evaluate(inIsolatedWorld: PageScript.world, params: Self.evaluateParams(js, userGesture: false)) { [weak self] result, _ in
             DispatchQueue.main.async {
                 guard let has = Self.stringResult(result) else { return }
+                // Picture in Picture and its way back are a tab's: a Peek's card has no button for it.
+                let isTab = self?.runtimes[id] != nil
                 self?.nowPlaying?.update(id) {
-                    $0.hasVideo = has.contains("v")
+                    $0.hasVideo = has.contains("v") && isTab
                     if webKit { $0.hasPrevious = has.contains("p"); $0.hasNext = has.contains("n") }
                 }
             }
@@ -2950,7 +3008,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
 
     /// The island always reads the playback clock. Expanded compact cards only ask for artwork.
     func refreshMediaInfo(_ id: UUID) {
-        guard !mediaPollPaused, let runtime = runtimes[id] else { return }
+        guard !mediaPollPaused, let runtime = mediaPage(id) else { return }
         let compact = store.settings.nowPlayingStyle == .arc
         let request: UUID?
         if compact {
@@ -2964,7 +3022,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
         let script = compact ? NowPlayingMedia.artworkScript : NowPlayingMedia.script
         runtime.browser.evaluate(inIsolatedWorld: PageScript.world, params: Self.evaluateParams(script, userGesture: false)) { [weak self, weak runtime] result, _ in
             DispatchQueue.main.async {
-                guard let self, let np = self.nowPlaying, let runtime, self.runtimes[id] === runtime,
+                guard let self, let np = self.nowPlaying, let runtime, self.mediaPage(id) === runtime,
                       np.entries.contains(where: { $0.id == id }) else { return }
                 let read = Self.stringResult(result).flatMap(NowPlayingMedia.parse)
                 if let request {
@@ -3008,7 +3066,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
     /// `NowPlayingMedia.choose`'s pick in the page or, in Safari's engine, outside it (Spotify's track); else, on
     /// Chromium, the page's own seek handlers (a page playing audio it never added to the document).
     private func seekMedia(_ id: UUID, by delta: Double, to target: Double?) {
-        guard let rt = runtimes[id], delta.isFinite, target?.isFinite ?? true else { return }
+        guard let rt = mediaPage(id), delta.isFinite, target?.isFinite ?? true else { return }
         let js = NowPlayingMedia.seekScript(by: delta, to: target)
         rt.browser.evaluate(inIsolatedWorld: PageScript.world, params: Self.evaluateParams(js, userGesture: false)) { [weak self, weak rt] result, _ in
             DispatchQueue.main.async {

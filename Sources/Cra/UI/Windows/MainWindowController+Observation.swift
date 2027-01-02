@@ -161,6 +161,7 @@ extension MainWindowController {
         let selected = selectedTabID
         // Before anything lists its media: a locked space's tabs have no player card (#929).
         let locked = Set(browsers.runtimes.keys.filter { store.isLocked(item: $0) })
+            .union(peeks.filter { store.isLocked(space: $0.originSpaceID) || $0.peekSourceTab.map { store.isLocked(item: $0) } == true }.map(\.pageID))
         if sidebarUI.nowPlaying.locked != locked { sidebarUI.nowPlaying.locked = locked }
         // A tab or another space ends ⌘S's hide in an empty window: becoming empty again holds the sidebar open (#2297).
         if sidebarHiddenInEmptySpace != nil, selected != nil || sidebarHiddenInEmptySpace != focusedSpaceID { sidebarHiddenInEmptySpace = nil }

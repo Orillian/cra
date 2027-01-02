@@ -666,6 +666,8 @@ enum BrowserManagerLifecycleTests {
         nowPlayingSkipsPictureInPictureCase()
         nowPlayingSkipsUncontrollableSoundCase()
         nowPlayingFollowsMediaSessionCase()
+        nowPlayingPageArrivesPlayingCase()
+        nowPlayingPeekCase()
         await nowPlayingIslandReadsMediaCase()
         await nowPlayingIslandPausesWhileHiddenOrOccludedCase()
         await nowPlayingIslandPausesWhileSidebarHiddenCase()
@@ -5575,6 +5577,101 @@ enum BrowserManagerLifecycleTests {
         manager.browser(ra.browser, didChangeSoundPlaying: true)
         expect(np.entries.map(\.id) == [a] && np.entries.first?.playing == true,
                "a video that starts within the ding's hold gets its card")
+        manager.closeAll()
+    }
+
+    /// A page whose media session started elsewhere: nothing tells this window about it until it changes.
+    // promise: #3323
+    @MainActor
+    private static func nowPlayingPageArrivesPlayingCase() {
+        let clock = ManualScheduler()
+        let store = SidebarStore()
+        let origin = BrowserManager(store: store, favicons: FaviconCache(), container: NSView(), clock: clock)
+        let manager = BrowserManager(store: store, favicons: FaviconCache(), container: NSView(), clock: clock)
+        let np = NowPlaying()
+        manager.nowPlaying = np
+        let other = store.createTab(url: "https://example.test/other").id
+        func page(_ url: String) -> (UUID, CraBrowser) {
+            let id = store.createTab(url: url).id
+            let browser = origin.ensureRuntime(for: id)!.browser
+            _ = origin.release(id)
+            browser.reportsMediaSession = true
+            return (id, browser)
+        }
+        var heard = PlayerCardSession()
+        _ = heard.update(.active, controllable: true)
+        _ = heard.update(.active, controllable: false)  // a stream's, 1 ms later, still playing
+        let (id, playing) = page("https://video.example.test/")
+        manager.adopt(playing, for: id, playerCard: heard)
+        expect(np.entries == [.init(id: id, playing: true)], "a Peek made a tab while its video plays is listed at once")
+        manager.show(id, focus: false)
+        expect(np.shown.isEmpty, "no card while the tab is on screen")
+        manager.show(other, focus: false)
+        expect(np.shown.map(\.id) == [id], "left with the video still playing, it has its card")
+        manager.browser(playing, didChangeMediaSessionState: .suspended, controllable: true)
+        expect(np.entries.map(\.playing) == [false], "and its next pause is the card's")
+
+        _ = heard.update(.suspended, controllable: true)
+        let (pausedID, paused) = page("https://video.example.test/paused")
+        manager.adopt(paused, for: pausedID, playerCard: heard)
+        let (quietID, quiet) = page("https://example.test/quiet")
+        manager.adopt(quiet, for: quietID)
+        expect(np.entries.map(\.id) == [id], "one that arrives paused or silent isn't listed")
+
+        // A tab from another window of Cra, its page live.
+        let moved = store.createTab(url: "https://music.example.test/").id
+        let runtime = origin.ensureRuntime(for: moved)!
+        runtime.browser.reportsMediaSession = true
+        origin.browser(runtime.browser, didChangeMediaSessionState: .active, controllable: true)
+        manager.adopt(origin.release(moved)!)
+        expect(np.entries.map(\.id) == [id, moved], "a tab another window hands over playing is listed here")
+        origin.closeAll()
+        manager.closeAll()
+    }
+
+    /// A Peek left open with its tab plays on out of sight: its card is the window's, under the Peek's page id.
+    // promise: #3323
+    @MainActor
+    private static func nowPlayingPeekCase() {
+        let clock = ManualScheduler()
+        let store = SidebarStore()
+        let origin = BrowserManager(store: store, favicons: FaviconCache(), container: NSView(), clock: clock)
+        let manager = BrowserManager(store: store, favicons: FaviconCache(), container: NSView(), clock: clock)
+        let observer = Observer()
+        manager.delegate = observer
+        let np = NowPlaying()
+        manager.nowPlaying = np
+        let made = store.createTab(url: "https://video.example.test/").id, peek = UUID()
+        let page = origin.ensureRuntime(for: made)!.browser
+        page.reportsMediaSession = true
+
+        manager.setPeek(peek, onScreen: false)
+        expect(np.entries.isEmpty && manager.peekPages.isEmpty, "a Peek that never played is unknown to the player")
+        manager.peek(peek, page: page, onScreen: true, changed: .show(playing: true))
+        expect(np.entries.map(\.id) == [peek] && np.shown.isEmpty, "a video playing in a Peek in sight: listed, no card")
+        manager.setPeek(peek, onScreen: false)
+        expect(np.shown.map(\.id) == [peek], "its tab left, the Peek's video has a card")
+        manager.peek(peek, page: page, onScreen: false, changed: .show(playing: false))
+        expect(np.shown.map(\.playing) == [false], "paused, the card stays, paused")
+        manager.performNowPlaying(peek, .setVolume(0.4))
+        expect(np.shown.map(\.volume) == [0.4], "its volume is the card's")
+        manager.setPeek(peek, onScreen: true)
+        expect(np.shown.isEmpty, "back with its tab, no card")
+        manager.setPeek(peek, onScreen: false)
+        expect(np.shown.isEmpty, "left paused, none either, as a tab")
+
+        manager.peek(peek, page: page, onScreen: false, changed: .show(playing: true))
+        manager.peek(peek, page: page, onScreen: false, changed: .removeLater)
+        clock.advance(by: PlayerCardSession.endedDelay - 0.1)
+        expect(np.shown.map(\.id) == [peek], "a video that ended keeps its card for the wait")
+        clock.advance(by: 0.1)
+        expect(np.entries.isEmpty, "then it goes")
+
+        manager.peek(peek, page: page, onScreen: false, changed: .show(playing: true))
+        manager.forgetPeek(peek)
+        expect(np.entries.isEmpty && np.peeksOnScreen.isEmpty && manager.peekPages.isEmpty, "a closed Peek takes its card along")
+        expect(observer.updatedTabs.isEmpty, "the window is never told of a tab that isn't one")
+        origin.closeAll()
         manager.closeAll()
     }
 

@@ -749,6 +749,8 @@ extension AppDelegate {
                                                        "pip": .pictureInPicture, "dismiss": .dismiss, "mic": .call(.microphone),
                                                        "camera": .call(.camera)]
             if let action = actions[op], let id = np.entries.last?.id { main.browsers.performNowPlaying(id, action) }
+            // show: a click on the newest card, which goes to its page (a Peek's with its tab, #3323).
+            if op == "show", let id = np.entries.last?.id { np.perform(id, .show) }
             // open and fold: the stack as a hover opens and folds it. volume: the front card's volume button (#2878).
             if op == "open" || op == "fold" || op == "volume" {
                 let sidebar = main.shell.sidebarHost as? SidebarView
@@ -857,7 +859,7 @@ extension AppDelegate {
                 }
             }
             for e in np.entries {
-                let host = CraLog.host(main.browsers.runtime(for: e.id)?.browser.currentURL ?? "")
+                let host = CraLog.host((main.browsers.runtime(for: e.id) ?? main.browsers.peekPages[e.id])?.browser.currentURL ?? "")
                 // call=none, or the call's buttons: "call=mic:on,camera:off", "-dimmed" where the page has no handler (#1054).
                 let call = e.call.map { c in PlayerCall.Button.allCases.map { b in
                     (b == .microphone ? "mic:" + (c.microphoneOn ? "on" : "off") : "camera:" + (c.cameraOn ? "on" : "off"))
