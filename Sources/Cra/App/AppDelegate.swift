@@ -2686,7 +2686,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             case .showLittleWindows: L10n.tr("Show Little Windows")
             case .closeLittleWindows: L10n.tr("Close Little Windows")
             }
-            let action = row == .showLittleWindows ? #selector(showLittleWindows) : #selector(menuAction(_:))
+            let action = switch row {
+            case .newWindow, .newIncognitoWindow: #selector(menuAction(_:))
+            case .showLittleWindows: #selector(showLittleWindows)
+            case .closeLittleWindows: #selector(closeOpenLittleWindows)
+            }
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
             item.representedObject = row.rawValue
             item.target = self
@@ -2877,6 +2881,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         front.window?.makeKeyAndOrderFront(nil)
         front.putBrowserWindowsBackOnceShown()
         CraLog.note("dock menu: \(order.count) Little Windows come forward")
+    }
+
+    /// Dock icon ▸ Close Little Windows (#3328): the ones the menu counts. A Peek stays with its browser window, where the
+    /// Window menu's command closes it too.
+    @objc func closeOpenLittleWindows() {
+        for w in openLittleWindows { w.closeWindow() }
     }
 
     func closeLittleWindows() {
