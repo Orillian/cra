@@ -3708,3 +3708,7 @@
 "New tabs are grouped by topic while you browse." = "Нові вкладки групуються за темами, поки ви переглядаєте сторінки.";
 "Sync settings" = "Синхронізувати налаштування";
 "Turn off to keep this Mac’s settings its own." = "Вимкніть, щоб цей Mac мав власні налаштування.";
+"Clear Downloads" = "Очистити завантаження";
+"Are you sure you’d like to Clear Downloads?" = "Справді очистити завантаження?";
+"This only empties the list. Your files stay on your Mac." = "Буде очищено лише список. Файли залишаться на вашому Mac.";
+"Copied Link" = "Посилання скопійовано";
