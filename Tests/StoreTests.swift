@@ -14637,7 +14637,10 @@ enum StoreTests {
             return ["third"]
         }
         expect(evaluations == 0, "cancelled and pending lazy saves do not evaluate eagerly (\(evaluations))")
-        RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+        // As long as a busy Mac needs for the timer, then past when the two cancelled ones were due.
+        let cancelledDue = Date().addingTimeInterval(0.35), patience = Date().addingTimeInterval(10)
+        while evaluations == 0, Date() < patience { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        RunLoop.main.run(until: max(cancelledDue, Date().addingTimeInterval(0.05)))
         waitForPersistenceWrites()
         expect(evaluations == 1, "only the final timer fire evaluates the snapshot closure (\(evaluations))")
         expect(store.load(or: { [] }) == ["third"], "the final lazy snapshot is written to disk")
