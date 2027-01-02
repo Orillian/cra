@@ -344,6 +344,9 @@ Search on iPhone still opens, so those checks stand.
   Pull slightly left on Back or right on Forward: the list closes before lift and the
   page stays put. A quick swipe still goes one page. With Reduce Motion on, the panel
   stays put and the highlight moves.
+- **#3109, with a Magic Mouse** (System Settings ▸ Mouse ▸ "Swipe between pages" on): swipe back with one finger over
+  a page at least three pages in and keep the finger still. The list opens; the finger sliding down a row at a time picks
+  an older page and lifting opens it. A quick swipe still goes one page. `held-history-swipe-mouse` plays the mouse.
   In a short window with twelve entries, try the top and bottom of the display. Each
   row must come fully into view and lifting must open the highlighted page.
   `held-history-swipe` supplies synthetic touches, so check the timing and feel by hand.
