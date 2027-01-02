@@ -61,7 +61,7 @@ struct SafeStorageTests {
     static func main() {
         run("automaticRelaunchNeedsTheExistingItem", automaticRelaunchNeedsTheExistingItem)
         run("automaticRelaunchStartsWithoutAnItem", automaticRelaunchStartsWithoutAnItem)
-        run("aLaunchWithAnUpdateComingReadsTheKeyFirst", aLaunchWithAnUpdateComingReadsTheKeyFirst)
+        run("aLaunchWithAnUpdateComingReadsTheKeyFirst") { try aLaunchWithAnUpdateComingReadsTheKeyFirst() }
         run("onlyAnAbsentItemIsMissing", onlyAnAbsentItemIsMissing)
         run("markerWriteFailureStillSetsUsesKeychain", markerWriteFailureStillSetsUsesKeychain)
         run("prepareWithAndWithoutMarkerWhenProfileBusy", prepareWithAndWithoutMarkerWhenProfileBusy)
