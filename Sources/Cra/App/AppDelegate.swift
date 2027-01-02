@@ -510,6 +510,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             self?.startUpPages?.profileLoaded((path as NSString).lastPathComponent, at: Date())
         }
         DownloadDestinations.install(store: store)
+        // An engine from before -47 tells only a page, so a download whose pages are all closed stands still in its list.
+        if CraEngineRuntime.responds(to: #selector(CraEngineRuntime.setPagelessDownloadHandler(_:))) {
+            CraEngineRuntime.setPagelessDownloadHandler { [weak self] download, incognito in
+                MainActor.assumeIsolated { self?.pagelessDownload(download, incognito: incognito) }
+            }
+        }
         AppLinkPrompt.install()
         CraBrowser.installViewSourceHandler()
         let dropsStartUpPage = { [weak self] (url: String, profile: String?) -> Bool in
@@ -1263,6 +1269,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             w.showUpdateToast(notice)
             CraLog.note("update toast \(updateToasts): \(notice.title) [\(notice.button)] \(notice.version)")
         }
+    }
+
+    /// A download no page is left to report (PagelessDownload): the window that lists it hears of it.
+    private func pagelessDownload(_ download: CraDownloadInfo, incognito: Bool) {
+        let windows = mainWindows.map {
+            PagelessDownload.Window(lists: $0.downloadWatchdog.ids.contains(download.identifier), incognito: $0.isIncognito, inUse: $0 === main)
+        }
+        guard let index = PagelessDownload.window(windows, incognito: incognito) else { return }
+        mainWindows[index].browserManager(download: download)
     }
 
     private func installURLEventHandler() {

@@ -823,6 +823,10 @@ CRA_EXPORT @interface CraEngineRuntime : NSObject
 /// Image As…, Save Link As…, an extension's saveAs: true), which opens the save panel as in Chrome (#2321).
 + (void)setSaveAsDownloadDestinationHandler:(void (^)(NSString * _Nullable profilePath, NSString *suggestedName, BOOL saveAs,
                                                       void (^completion)(NSString * _Nullable path)))handler;
+/// A download's progress while no page can tell of it (`browser:didUpdateDownload:`): the page that started it and the
+/// profile's last used page are both closed. `incognito`: it is off the record. On the main thread. Engine -47 and later:
+/// ask respondsToSelector: first.
++ (void)setPagelessDownloadHandler:(void (^)(CraDownloadInfo *download, BOOL incognito))handler;
 /// Pauses, resumes or cancels a download still in progress, from its row's menu (GitHub #272); NO
 /// when Chromium has no download in progress by that id. Its next update reports the change. Keep and
 /// Discard answer a held one, and are NO for any other (GitHub #3051).

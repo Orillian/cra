@@ -446,6 +446,8 @@ constexpr int kMenuCaptureImage = cra::kCraMenuFirst + 3;
 constexpr int kMenuTranslateSelection = cra::kCraMenuFirst + 4;
 // The app's answer where a download goes; `save_as` when the page's menu asked a place for it (#2321).
 void (^g_download_destination_handler)(NSString* _Nullable, NSString*, BOOL save_as, void (^)(NSString* _Nullable)) = nil;
+// The app, for a download no page is left to report (ReportDownload).
+void (^g_pageless_download_handler)(CraDownloadInfo*, BOOL incognito) = nil;
 // Chrome windows an extension opened as popups (windows.create type popup), which stay Chrome's.
 NSHashTable<NSWindow*>* g_extension_windows = nil;
 // Set while the bridge makes one of its own hidden Browsers.
@@ -2010,6 +2012,12 @@ std::map<content::BrowserContext*, CraBrowser* __weak>& LastPages() {
   return *pages;
 }
 
+// A Web Store install's own CRX download (DownloadPage below).
+bool IsStoreInstall(download::DownloadItem* item) {
+  return item->GetDownloadSource() == download::DownloadSource::EXTENSION_INSTALLER ||
+         extensions::WebstoreInstaller::GetAssociatedApproval(*item);
+}
+
 // The page a download belongs to: the one that started it, else the profile's last page. None for a Web Store
 // install's own CRX download, which is Chrome's (WebstoreInstaller sets its path, #203) and which Chrome's
 // downloads never show: an imported extension's install, or the store page's Add to Chrome. Its source says so
@@ -2017,8 +2025,7 @@ std::map<content::BrowserContext*, CraBrowser* __weak>& LastPages() {
 // approval alone let the first report through, and a failed install (an extension the store no longer has)
 // stayed in Cra's downloads as a file named <id>_<number>.crx at every launch.
 CraBrowser* DownloadPage(download::DownloadItem* item) {
-  if (item->GetDownloadSource() == download::DownloadSource::EXTENSION_INSTALLER ||
-      extensions::WebstoreInstaller::GetAssociatedApproval(*item)) {
+  if (IsStoreInstall(item)) {
     return nil;
   }
   if (CraBrowser* page = BrowserFor(content::DownloadItemUtils::GetWebContents(item))) {
@@ -2031,7 +2038,13 @@ CraBrowser* DownloadPage(download::DownloadItem* item) {
 // A download's progress, for the page that started it, and its leaving Chrome's list (`removed`, GitHub #1382).
 void ReportDownload(download::DownloadItem* item, bool removed) {
   CraBrowser* browser = DownloadPage(item);
-  if (!browser) {
+  // A closed page can outlive its close for a while, held by whoever still uses it: it tells the app nothing any more.
+  if (browser && !browser.isAgent && (browser.isClosed || !browser.delegate)) {
+    browser = nil;
+  }
+  // The page that started it and the one used last are both gone (a link's own tab closes as its download begins, and
+  // the page beside it was closed since): the app still hears of it, or its row would stand still, running for good.
+  if (!browser && (!g_pageless_download_handler || IsStoreInstall(item))) {
     return;
   }
   if (browser.isAgent) {
@@ -2068,6 +2081,11 @@ void ReportDownload(download::DownloadItem* item, bool removed) {
   }
   if (removed) {
     info.state = CraDownloadStateRemoved;
+  }
+  if (!browser) {
+    content::BrowserContext* context = content::DownloadItemUtils::GetBrowserContext(item);
+    g_pageless_download_handler(info, context && context->IsOffTheRecord());
+    return;
   }
   [browser.delegate browser:browser didUpdateDownload:info];
 }
@@ -6667,6 +6685,9 @@ class HeldTaskRunner : public base::TaskRunner {
 + (void)setSaveAsDownloadDestinationHandler:(void (^)(NSString* _Nullable, NSString*, BOOL,
                                                       void (^)(NSString* _Nullable)))handler {
   g_download_destination_handler = [handler copy];
+}
++ (void)setPagelessDownloadHandler:(void (^)(CraDownloadInfo*, BOOL))handler {
+  g_pageless_download_handler = [handler copy];
 }
 + (BOOL)controlDownload:(uint32_t)identifier action:(CraDownloadControl)action {
   cra::DownloadControl control = action == CraDownloadControlPause     ? cra::DownloadControl::kPause

@@ -859,6 +859,7 @@
   "PageWatchPolicy.Refusal": {"source": "PageWatchPolicy.swift", "enum": {"notAWebPage": null, "incognito": null, "localNetwork": null}},
   "PageWatches": {"source": "PageWatches.swift", "file form": true, "struct": {"watches": "[PageWatch]"}},
   "PageWindowStart.Window": {"source": "PageWindowStart.swift", "struct": {"frame": "CGRect", "isInUse": "Bool", "isOnScreen": "Bool"}, "made from": [["frame", "CGRect"], ["isInUse", "Bool"], ["isOnScreen", "Bool"]]},
+  "PagelessDownload.Window": {"source": "PagelessDownload.swift", "struct": {"lists": "Bool", "incognito": "Bool", "inUse": "Bool"}, "made from": [["lists", "Bool"], ["incognito", "Bool"], ["inUse", "Bool"]]},
   "PasskeyAccess": {"source": "PasskeyAccess.swift", "enum": {"needsEntitlement": null, "notSetUp": null, "notAsked": null, "allowed": null, "denied": null}},
   "PasskeyAccess.Action": {"source": "PasskeyAccess.swift", "enum": {"ask": null, "openPrivacySettings": null, "openAutoFillSettings": null}},
   "PasswordSavePrompt": {"source": "PasswordSavePrompt.swift", "struct": {"host": "String", "username": "String"}, "made from": [["host", "String"], ["username", "String"]]},
