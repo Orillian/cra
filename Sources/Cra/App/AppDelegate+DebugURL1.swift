@@ -12,7 +12,10 @@ extension AppDelegate {
             main.debugFind(query: dict["findQuery"], step: dict["findStep"], quote: dict["findPurpose"] == "quote")
             return true
         }
-        if let js = dict["devtoolsjs"] { main.debugRunInDevTools(js) }
+        // target=little: in the last Little Window's DevTools instead of the front tab's.
+        if let js = dict["devtoolsjs"] {
+            if dict["target"] == "little" { littleWindows.last?.browser?.executeJavaScript(js, inDevTools: true) } else { main.debugRunInDevTools(js) }
+        }
         if dict["embedDump"] != nil { NSLog("%@", main.embeddedPagesDump()); return true }
         if dict["pageInsets"] != nil { CraLog.note(main.pageInsetsReadout()); return true }
         // pageView=read: where the front tab's own page view sits in its container ("fills", or how it's off);
